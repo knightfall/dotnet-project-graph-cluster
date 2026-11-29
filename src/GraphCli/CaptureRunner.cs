@@ -155,7 +155,7 @@ namespace GraphCli
             {
                 var id = NextId();
                 if (restore != null)
-                    Restore(restore, targetProjects.Length == 0 ? targetProjects :
+                    Restore(restore, host, solution, targetProjects.Length == 0 ? targetProjects :
                         SolutionPrerequisites(solution, targetProjects).ToArray(), relevant, selection, properties);
                 var path = Path.Combine(directory, id + ".binlog");
                 var args = Arguments(selection, properties).Concat(new[] { "/t:" + string.Join(";", targets), "/bl:" + path });
@@ -392,10 +392,26 @@ namespace GraphCli
         {
             if (!File.Exists(path)) return false;
             var project = XDocument.Load(path).Root;
-            bool Sdk(XElement e) => !string.IsNullOrWhiteSpace((string)e.Attribute("Sdk"));
-            var hasSdk = Sdk(project) || project.Elements().Any(e => e.Name.LocalName == "Sdk" || e.Name.LocalName == "Import" && Sdk(e));
-            return hasSdk && !project.Descendants().Any(e => e.Name.LocalName == "Import" &&
+            return HasSdkDeclaration(project) && !project.Descendants().Any(e => e.Name.LocalName == "Import" &&
                 Regex.IsMatch((string)e.Attribute("Project") ?? "", @"Microsoft\.(WebApplication|WebSite|CSharp|VisualBasic|Data\.Entity|Workflow)\.targets$", RegexOptions.IgnoreCase));
+        }
+
+        private static bool HasSdkDeclaration(XElement project)
+        {
+            bool Sdk(XElement e) => !string.IsNullOrWhiteSpace((string)e.Attribute("Sdk"));
+            return Sdk(project) || project.Elements().Any(e => e.Name.LocalName == "Sdk" || e.Name.LocalName == "Import" && Sdk(e));
+        }
+
+        internal static IEnumerable<string> PackageReferenceProjects(IEnumerable<string> paths)
+        {
+            foreach (var path in paths.Where(File.Exists))
+            {
+                var project = XDocument.Load(path).Root;
+                if (HasSdkDeclaration(project) || project.Descendants().Any(element => element.Name.LocalName == "PackageReference"
+                    || element.Name.LocalName == "RestoreProjectStyle" &&
+                    element.Value.Trim().Equals("PackageReference", StringComparison.OrdinalIgnoreCase)))
+                    yield return path;
+            }
         }
 
         private static BuildHost SelectHost(string host, string msbuild, string dotnet, string[] projects)
@@ -452,19 +468,27 @@ namespace GraphCli
         private static IEnumerable<string> PackageConfigs(IEnumerable<string> projects) => projects
             .Select(p => Path.Combine(Path.GetDirectoryName(p), "packages.config")).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
 
-        private void Restore(BuildHost host, ProjectInSolution[] targeted, string[] relevant, Selection selection, SortedDictionary<string, string> properties)
+        private void Restore(BuildHost host, BuildHost buildHost, SolutionFile solution, ProjectInSolution[] targeted,
+            string[] relevant, Selection selection, SortedDictionary<string, string> properties)
         {
             if (host.Kind == "nuget")
             {
-                var configs = targeted.Length == 0 && IsSolution ? new[] { entry } : PackageConfigs(relevant).ToArray();
-                if (configs.Length == 0)
-                    throw new ArgumentException("nuget.exe restore requires a solution or packages.config. Use --restore-tool msbuild or dotnet for PackageReference projects.");
-                foreach (var config in configs)
+                if (targeted.Length == 0 && IsSolution)
                 {
-                    var args = new List<string> { "-NonInteractive" };
-                    if (config.EndsWith(".config", StringComparison.OrdinalIgnoreCase))
-                        args.AddRange(new[] { "-PackagesDirectory", Path.Combine(Path.GetDirectoryName(entry), "packages") });
-                    RestoreStep(host, config, args);
+                    RestoreStep(host, entry, new[] { "-NonInteractive" });
+                    return;
+                }
+                var configs = PackageConfigs(relevant).ToArray();
+                var references = PackageReferenceProjects(relevant).ToArray();
+                if (configs.Length == 0 && references.Length == 0)
+                    throw new ArgumentException("No packages.config or PackageReference projects were found to restore.");
+                foreach (var config in configs)
+                    RestoreStep(host, config, new[] { "-NonInteractive", "-PackagesDirectory", Path.Combine(Path.GetDirectoryName(entry), "packages") });
+                foreach (var path in references)
+                {
+                    var mapped = solution?.ProjectsInOrder.FirstOrDefault(project => project.RelativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                        && StringComparer.OrdinalIgnoreCase.Equals(project.AbsolutePath, path));
+                    RestoreStep(buildHost, path, Arguments(ProjectSelection(mapped, selection), properties));
                 }
                 return;
             }
@@ -472,12 +496,12 @@ namespace GraphCli
                 RestoreStep(host, entry, Arguments(selection, properties));
             else
                 foreach (var project in targeted)
-                {
-                    var mapping = project.ProjectConfigurations.TryGetValue(selection.ToString(), out var config) ? config : null;
-                    var projectSelection = mapping == null ? selection : new Selection(mapping.ConfigurationName, mapping.PlatformName);
-                    RestoreStep(host, project.AbsolutePath, Arguments(projectSelection, properties));
-                }
+                    RestoreStep(host, project.AbsolutePath, Arguments(ProjectSelection(project, selection), properties));
         }
+
+        private static Selection ProjectSelection(ProjectInSolution project, Selection solutionSelection) =>
+            project != null && project.ProjectConfigurations.TryGetValue(solutionSelection.ToString(), out var config)
+                ? new Selection(config.ConfigurationName, config.PlatformName) : solutionSelection;
 
         private void RestoreStep(BuildHost host, string path, IEnumerable<string> args)
         {
