@@ -25,7 +25,15 @@ Project IDs use normalised repository-relative paths, forward slashes and invari
 
 A version 1 graph records scope, projects, contexts, typed edges with evidence IDs, review dispositions and the phase and cap. Every graph field except the top-level `fingerprint` contributes to SHA-256. Recursively sort object keys ordinally and graph set arrays by the ordinal compact JSON of each canonical element. Hash the resulting compact JSON as UTF-8 without BOM. Use JSON strings for labels and identifiers, integers for counts and booleans for flags. Keep timestamps and absolute capture paths in the manifest. The plan references the digest and holds opaque batch IDs, ordered project IDs and review project IDs. Membership order is significant.
 
-The shell reserves `plan` and `validate` as shown by `--help`. Full generation and semantic validation arrive in T08 and T06 respectively. Exit 0 denotes success, 2 invalid invocation/input, 3 an invalid plan, and 4 a valid plan with in-scope review work.
+Exit 0 denotes success, 2 invalid invocation/input, 3 an invalid plan, and 4 a valid plan with in-scope review work.
+
+## Validate a plan
+
+```powershell
+& $cli validate --graph examples/v1/graph.json --plan examples/v1/plan.json
+```
+
+The validator checks exact coverage, authoritative review dispositions, the graph's size cap, prerequisites and cycles between batches. It derives batch prerequisites and waves from the graph and the supplied membership order. Batch IDs are case-sensitive strings and remain as supplied. A review entry can be a project ID or an object with `project` and `causeIds`. When causes are supplied, they must match the graph. Plan generation and report export are tracked under T08.
 
 ## Inspect evaluated inputs
 

@@ -81,17 +81,20 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         throw new InvalidOperationException("Plan generation requires the inventory and planner stages (T03–T08).");
                     case "validate":
                         var files = Options(args, 1, "--graph", "--plan");
-                        var graph = Contracts.Read(Required(files, "--graph"), "graph");
+                        var graph = PlanGraph.Read(Contracts.Read(Required(files, "--graph"), "graph"));
                         var plan = Contracts.Read(Required(files, "--plan"), "plan");
-                        if ((int?)graph["policyVersion"] != 1) throw new InvalidDataException("Expected graph policyVersion 1.");
-                        if ((string)graph["fingerprint"] != Contracts.Fingerprint(graph))
-                            throw new InvalidDataException("Graph fingerprint mismatch. Regenerate the graph snapshot.");
-                        if ((string)plan["graphFingerprint"] != (string)graph["fingerprint"])
+                        var validation = PlanValidator.Validate(graph, plan);
+                        foreach (var error in validation.Errors) Console.Error.WriteLine(error);
+                        if (validation.Errors.Count == 0)
                         {
-                            Console.Error.WriteLine("Plan references a different graph fingerprint. Reopen the matching snapshot.");
-                            return 3;
+                            Console.WriteLine($"Valid {graph.Phase} plan with {validation.Waves.Count} batches and {graph.Reviews.Count} review projects.");
+                            foreach (var batch in validation.Waves.OrderBy(b => b.Value).ThenBy(b => b.Key, StringComparer.Ordinal))
+                            {
+                                var needs = validation.Dependencies.Where(d => d.ConsumerBatch == batch.Key).Select(d => d.PrerequisiteBatch);
+                                Console.WriteLine($"{batch.Key} (wave {batch.Value}) prerequisites: {string.Join(", ", needs)}");
+                            }
                         }
-                        throw new InvalidOperationException("Graph and plan headers match. Full batch validation requires T06.");
+                        return validation.ExitCode;
                     default: throw new ArgumentException("Unknown command. " + Usage);
                 }
             }
