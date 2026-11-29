@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Newtonsoft.Json.Linq;
 
 namespace GraphCli
@@ -12,6 +13,7 @@ namespace GraphCli
     {
         private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project>]
 msbuild-graph validate --graph <file> --plan <file> [--out <dir>]
+msbuild-graph check-agreed --baseline-graph <file> --baseline-plan <file> --candidate-graph <file>
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
 msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
 msbuild-graph graph <input.sln|input.csproj> --manifest <file> --phase <runtime|format> --max-batch-size <n> [--target <project>]
@@ -20,6 +22,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
 
         private static int Main(string[] args)
         {
+            Console.OutputEncoding = new UTF8Encoding(false);
             string toolset = null;
             try
             {
@@ -123,6 +126,23 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             }
                         }
                         return validation.ExitCode;
+                    case "check-agreed":
+                        var check = Options(args, 1, "--baseline-graph", "--baseline-plan", "--candidate-graph");
+                        var accepted = Contracts.Read(Required(check, "--baseline-graph"), "graph");
+                        var acceptedPlan = Contracts.Read(Required(check, "--baseline-plan"), "plan");
+                        var baseline = PlanGraph.Read(accepted);
+                        var schedule = PlanValidator.Validate(baseline, acceptedPlan);
+                        if (schedule.ExitCode == 3)
+                            throw new InvalidDataException("The baseline plan is invalid: " + string.Join(" ", schedule.Errors));
+                        var candidate = Contracts.Read(Required(check, "--candidate-graph"), "graph");
+                        var agreement = AgreedPlanCheck.Compare(accepted, baseline, schedule, candidate, PlanGraph.Read(candidate));
+                        foreach (var change in agreement.CompatibleChanges) Console.WriteLine("Compatible: " + change);
+                        foreach (var review in agreement.Review) Console.WriteLine("Review: " + review);
+                        foreach (var violation in agreement.Violations) Console.WriteLine("Violation: " + violation);
+                        if (agreement.ExitCode == 0)
+                            Console.WriteLine(agreement.CompatibleChanges.Count == 0 ? "The accepted schedule and coverage are unchanged." :
+                                "The accepted schedule satisfies the candidate changes.");
+                        return agreement.ExitCode;
                     default: throw new ArgumentException("Unknown command. " + Usage);
                 }
             }

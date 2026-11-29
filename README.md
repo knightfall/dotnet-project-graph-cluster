@@ -82,3 +82,15 @@ Copy-Item artifacts/plan-all/plan.json artifacts/edited-plan.json
 ```
 
 Each run publishes a complete report into a new output directory. The editable plan contains batch membership and order. The Markdown report and CSV tables derive waves, prerequisites, risks, validation suites and downstream impact. Use the evidence IDs in the dependency and review reports to find their observations in `evidence.csv`. Planning writes capture metadata and stage timings to `run-metadata.json`.
+
+## Check changes against an agreed plan
+
+After an owner accepts a graph and plan pair, keep both files under version control. Capture the candidate checkout using the same entry point and build contexts, then run:
+
+```powershell
+./scripts/CheckAgreedPlan.ps1 -Cli $cli -BaselineGraph baseline/graph.json -BaselinePlan baseline/plan.json -CandidateEntry App.sln -CandidateManifest captures/candidate.json -Out artifacts/candidate-check
+```
+
+The check preserves the accepted internal order, batch IDs and prerequisite closure while comparing fresh constraints and coverage. Exit 0 indicates compatibility. Exit 3 indicates reversed member order, a dependency on a later accepted batch or a batch cycle formed by new constraints. Exit 4 requests review for lost coverage, a changed project identity, new blockers, new phase risks or a prerequisite that removes agreed parallelism. An intentional baseline update must validate its graph and plan together and go through owner review.
+
+The [approved Orchard baseline](baseline/orchard/README.md) records the exact pair, the candidate capture command and how the gate handles each exit code.
