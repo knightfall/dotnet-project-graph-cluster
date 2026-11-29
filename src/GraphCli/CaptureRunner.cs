@@ -480,7 +480,7 @@ namespace GraphCli
                 if (configs.Length == 0 && references.Length == 0)
                     throw new ArgumentException("No packages.config or PackageReference projects were found to restore.");
                 foreach (var config in configs)
-                    RestoreStep(host, config, new[] { "-NonInteractive", "-PackagesDirectory", Path.Combine(Path.GetDirectoryName(entry), "packages") });
+                    RestoreStep(host, config, new[] { "-NonInteractive", "-SolutionDirectory", Path.GetDirectoryName(entry) });
                 foreach (var path in references)
                 {
                     var mapped = solution?.ProjectsInOrder.FirstOrDefault(project => project.RelativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
