@@ -26,3 +26,14 @@ Project IDs use normalised repository-relative paths, forward slashes and invari
 A version 1 graph records scope, projects, contexts, typed edges with evidence IDs, review dispositions and the phase and cap. Every graph field except the top-level `fingerprint` contributes to SHA-256. Recursively sort object keys ordinally and graph set arrays by the ordinal compact JSON of each canonical element. Hash the resulting compact JSON as UTF-8 without BOM. Use JSON strings for labels and identifiers, integers for counts and booleans for flags. Keep timestamps and absolute capture paths in the manifest. The plan references the digest and holds opaque batch IDs, ordered project IDs and review project IDs. Membership order is significant.
 
 The shell reserves `plan` and `validate` as shown by `--help`. Full generation and semantic validation arrive in T08 and T06 respectively. Exit 0 denotes success, 2 invalid invocation/input, 3 an invalid plan, and 4 a valid plan with in-scope review work.
+
+## Inspect evaluated inputs
+
+After running the [fixture capture](fixtures/Commerce/README.md), inspect a selected solution or project through the executable:
+
+```powershell
+& $cli inventory fixtures/Commerce/Commerce.sln --manifest artifacts/commerce/solution.json > inventory.json
+& $cli inventory fixtures/Commerce/Clients/WcfClient/WcfClient.csproj --manifest artifacts/commerce/project.json > project-inventory.json
+```
+
+The JSON records per-selection membership, mappings, evaluated instances, source imports and direct declarations. A project may have several evaluations under the same solution selection. A reference with multiple unresolved framework matches retains its candidate evaluation IDs for reconciliation with logged builds. A failed branch retains its diagnostic while other reachable projects remain available. Verify observed build execution and binary provenance against the capture logs.
