@@ -11,6 +11,7 @@ namespace GraphCli
         private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project>]
 msbuild-graph validate --graph <file> --plan <file>
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
+msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
 msbuild-graph probe <project.csproj> [project.csproj ...]
 Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan with review items.";
 
@@ -28,13 +29,15 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                 switch (args[0])
                 {
                     case "inventory":
+                    case "evidence":
                         if (args.Length < 2) throw new ArgumentException(Usage);
                         var source = Input(args[1], ".sln", ".csproj");
                         var inventoryOptions = Options(args, 2, "--manifest");
                         var captureInput = CaptureInput.Open(source, Required(inventoryOptions, "--manifest"));
                         toolset = Toolset.Register();
                         Console.Error.WriteLine(toolset);
-                        Console.WriteLine(InventoryReader.Read(captureInput).ToJson());
+                        var inventory = InventoryReader.Read(captureInput);
+                        Console.WriteLine(args[0] == "inventory" ? inventory.ToJson() : BuildEvidence.Read(captureInput, inventory).ToJson());
                         return 0;
                     case "probe":
                         if (args.Length < 2) throw new ArgumentException("Specify a project path for probe.");
