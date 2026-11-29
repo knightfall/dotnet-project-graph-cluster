@@ -137,12 +137,14 @@ namespace GraphCli
         internal static string SourceMismatch(string root, string entry, string revision, bool entireCheckout = false)
         {
             if (!Regex.IsMatch(revision ?? "", "^[a-fA-F0-9]{40}$")) return null;
+            var git = CaptureRunner.FindExecutable("git");
+            if (git == null) return $"Cannot verify capture revision {revision}: Git was not found on PATH.";
             // Captures can survive revisions that change the tool outside the input tree.
             // Include root MSBuild settings because an import can affect any project below.
             var relative = CaptureRunner.RelativeEntry(root, entry);
             var slash = relative.IndexOf('/');
             var scope = entireCheckout || slash < 0 ? "." : relative.Substring(0, slash);
-            var start = new ProcessStartInfo("git",
+            var start = new ProcessStartInfo(git,
                 $"--no-optional-locks --literal-pathspecs diff --name-only {revision} -- {CaptureRunner.Quote(scope)} Directory.Build.props Directory.Build.targets Directory.Packages.props global.json")
             {
                 WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
