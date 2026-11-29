@@ -17,7 +17,14 @@ namespace GraphCli.Tests
         public void MakeDirectory() => Directory.CreateDirectory(root);
 
         [TestCleanup]
-        public void DeleteDirectory() => Directory.Delete(root, true);
+        public void DeleteDirectory()
+        {
+            var git = Path.Combine(root, ".git");
+            if (Directory.Exists(git))
+                foreach (var file in Directory.EnumerateFiles(git, "*", SearchOption.AllDirectories))
+                    File.SetAttributes(file, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
+            Directory.Delete(root, true);
+        }
 
         [DataTestMethod]
         [DataRow("--host unknown", "Use --host")]
