@@ -88,12 +88,12 @@ namespace GraphCli.Tests
             finally { root.Delete(true); }
         }
 
-        private static JObject Project(string id, string name = null) => new JObject { ["id"] = id, ["name"] = name ?? id };
-        private static JObject Edge(string from, string to) =>
+        internal static JObject Project(string id, string name = null) => new JObject { ["id"] = id, ["name"] = name ?? id };
+        internal static JObject Edge(string from, string to) =>
             new JObject { ["prerequisite"] = from, ["consumer"] = to, ["hard"] = true };
-        private static JObject Batch(string id, params string[] members) =>
+        internal static JObject Batch(string id, params string[] members) =>
             new JObject { ["id"] = id, ["members"] = new JArray(members) };
-        private static JObject Plan(JObject graph, params JObject[] batches) => new JObject
+        internal static JObject Plan(JObject graph, params JObject[] batches) => new JObject
         {
             ["kind"] = "plan", ["schemaVersion"] = 1, ["graphFingerprint"] = graph["fingerprint"].DeepClone(),
             ["batches"] = new JArray(batches), ["review"] = new JArray()
