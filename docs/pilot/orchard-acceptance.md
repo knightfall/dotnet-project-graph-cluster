@@ -1,0 +1,93 @@
+# Orchard Release pilot
+
+The Windows CLI scheduled all 88 in-scope C# projects exactly once in both whole-solution runs. Local validation returned 0 for all four scopes and capacities. The cap-four repeat matched every graph, plan, Markdown and CSV file byte-for-byte. Maintainer judgements and CI baseline approval are pending.
+
+The pilot used tool source commit `1942185b9ad8a4f3d0784d2176f482bf8941bbf5` (CLI assembly version `1.0.0.0`) and Orchard commit `5953441c0b9ed91db83c7cd824aa13016f3c7940`. The exact restore and build recipe, VS components, .NET Framework 4.8 reference assemblies and binlog digests are in the [capture record](capture.md). Binlogs and generated reports live under the local artifact directories.
+
+## Reproduce the plans
+
+```powershell
+dotnet build src/GraphCli/GraphCli.csproj -c Release
+$cli = '.\src\GraphCli\bin\Release\net48\msbuild-graph.exe'
+$orchard = '../orchard-capture'
+$capture = 'artifacts/orchard-baseline'
+$out = 'artifacts/orchard-review'
+& $cli plan "$orchard/src/Orchard.sln" --manifest "$capture/solution.json" --phase runtime --max-batch-size 4 --out "$out/cap4"
+& $cli plan "$orchard/src/Orchard.sln" --manifest "$capture/solution.json" --phase runtime --max-batch-size 2 --out "$out/cap2"
+& $cli plan "$orchard/src/Orchard.sln" --target Orchard.Framework --manifest "$capture/solution.json" --phase runtime --max-batch-size 4 --out "$out/framework-target"
+& $cli plan "$orchard/src/Orchard/Orchard.Framework.csproj" --manifest "$capture/project.json" --phase runtime --max-batch-size 4 --out "$out/framework-root"
+& $cli plan "$orchard/src/Orchard.sln" --manifest "$capture/solution.json" --phase runtime --max-batch-size 4 --out "$out/cap4-repeat"
+foreach ($run in 'cap4', 'cap2', 'framework-target', 'framework-root', 'cap4-repeat') {
+    & $cli validate --graph "$out/$run/graph.json" --plan "$out/$run/plan.json"
+    if ($LASTEXITCODE) { throw "Unexpected validation exit for $run" }
+}
+foreach ($file in (Get-ChildItem -File "$out/cap4" | Where-Object Name -ne 'run-metadata.json').Name) {
+    if ((Get-FileHash "$out/cap4/$file").Hash -ne (Get-FileHash "$out/cap4-repeat/$file").Hash) {
+        throw "Unstable output $file"
+    }
+}
+```
+
+Each graph fingerprint uses SHA-256.
+
+| Run | Scheduled / in scope | Graph fingerprint |
+| --- | ---: | --- |
+| Solution cap 4 | 88 / 88 | `d3e3deff777465d873d89c9f56b20942eef70d02c2016caf1668792dbc527153` |
+| Solution cap 2 | 88 / 88 | `b4521c71dfdf6d0a7d343069d1422b062f48b203182bfd0a05db6800c7cf9fe6` |
+| Framework solution target | 2 / 2 | `d4a636191365c27c8d5fdc106aaa525696c0e4f8238576fda892bc885c402015` |
+| Framework project root | 2 / 2 | `b0ee3a4294d0c45902775b1df4cc6463b88482ee6a22e92af2f665272e7af282` |
+
+## Source and evidence reconciliation
+
+The pinned solution contains 88 C# project entries and 79 declarations in the Orchard.Web `ProjectDependencies` section. All 88 entries mapped to Release and compiled successfully, with no exclusions or additional project IDs discovered outside the solution. The 79 declarations correspond to 79 distinct applicable ordering pairs. The binary log records matching invocations for all 79, classified as 78 solution invocations and one direct project-reference invocation. Across typed build and runtime-compatibility evidence, there are 392 distinct hard prerequisite-to-consumer pairs. The declaration count describes solution ordering. Compilation provenance is represented separately in the same snapshot. [Pinned Orchard solution](https://github.com/OrchardCMS/Orchard/blob/5953441c0b9ed91db83c7cd824aa13016f3c7940/src/Orchard.sln)
+
+| Trace | Reproduction in the cap-four export |
+| --- | --- |
+| Orchard.Profile → Orchard.Web | Find `E-fc6802932843d12cdcf14069` in `dependencies.csv`. Its source locator is the Orchard.Web GUID's `ProjectDependencies` entry for Orchard.Profile. Find the same pair under `solutionBuild` for the logged `ResolveProjectReferences/MSBuild` invocation. |
+| NHibernate.Linq → Orchard.Framework | `E-97d0cd9b6cf670ea917efc1c` points to the evaluated `ProjectReference` in Orchard.Framework. `E-f44efef0dbd2596fbd829d9c` records its invocation. `E-23f9b70a10a803f4c0f9cb6d` is the primary DLL under the producer's Release output path. |
+| Autofac in Orchard.Framework | `E-fa6391ec6057319d687beb3a` points to `ResolveAssemblyReference/ResolvedFiles` and `src/packages/autofac.3.5.2/lib/net40/autofac.dll`. It contributes zero project ordering pairs. |
+
+The stable CSV locators can be replayed against the recorded binlog with MSBuild diagnostic text output. The standalone `evidence` command also prints the event context identifiers for that log. The conditional reference was verified on Commerce. Orders imports the Billing → Orders project requirement from `ReleaseReferences.props` in Release only. The incomplete Commerce replay records a Release coverage gap and a separate intentional Debug exclusion for WcfClient. The hand-authored overlap fixture confirms that one descendant can retain two causes while appearing once in the report. The two root causes count three and one distinct descendants respectively, including one shared descendant. [Commerce expectations](../../fixtures/Commerce/README.md)
+
+## Capacity and scope
+
+| Measure | Cap four | Cap two |
+| --- | ---: | ---: |
+| Total batches | 86 | 86 |
+| Intentional singletons | 85 | 84 |
+| Two-project batches | 0 | 2 |
+| Three-project batches | 1 | 0 |
+| Test-to-production reference pairs assigned to separate batches | 48 | 48 |
+| Distinct consumers outside a grouped batch that acquire waits | 4 | 4 |
+| Added-wait rows by contributing batch | 8 | 4 |
+| Review causes | 0 | 0 |
+
+Cap four proposes Orchard.Media, Orchard.MediaPicker and Orchard.Rules together in B022. Cap two keeps the first pair and puts Orchard.Rules with Orchard.CustomForms in B041. The shared `Modules.Deprecated` solution folder supplies grouping evidence for those projects. At cap four, Core.Tests and Tests.Modules both acquire waits for MediaPicker and Rules. At cap two, those suites gain a wait for MediaPicker. Inspect the report before treating a deprecated-module grouping as one migration change. Eight confirmed suites had uncertain module breadth and two were wide. The pilot produced no dedicated library/test pair, while the Commerce fixture exercised this pairing rule.
+
+Solution-target and project-root planning both schedule NHibernate.Linq before Orchard.Framework as separate singleton batches. The solution-target snapshot retains all 88 projects and shows Orchard.Web as a known consumer outside the target scope. The project-root snapshot contains only two projects and states its narrower consumer visibility.
+
+## Windows timings
+
+Windows 11 Pro Insider Preview build 26320 on a Ryzen 7 5700X, 8 cores and 16 logical processors, with 31.9 GiB of RAM. The 3,066,821-byte solution capture used 4.523 s for warm-cache restore and 50.786 s for the clean rebuild. The 259,360-byte project capture used 2.018 s for its separate rebuild. The first clean checkout took 12.627 s to restore. The numbers below come from fresh CLI processes after capture. Replay is included in evidence time. Reporting includes consumer impact calculation. Peak refers to the CLI process.
+
+| Run | Wall | Inventory | Evidence | Of which replay and digest | Graph | Planning and validation | Reporting | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Solution cap 4 | 7.14 s | 4.29 s | 1.17 s | 0.92 s | 0.73 s | 0.33 s | 0.15 s | 330.4 MiB |
+| Solution cap 2 | 6.27 s | 3.93 s | 0.96 s | 0.71 s | 0.75 s | 0.32 s | 0.14 s | 325.8 MiB |
+| Framework solution target | 6.37 s | 4.02 s | 0.99 s | 0.74 s | 0.72 s | 0.28 s | 0.13 s | 313.7 MiB |
+| Framework project root | 1.40 s | 0.92 s | 0.22 s | 0.10 s | 0.05 s | 0.04 s | 0.04 s | 72.8 MiB |
+| Repeated cap 4 | 6.74 s | 4.14 s | 1.18 s | 0.92 s | 0.80 s | 0.32 s | 0.16 s | 360.0 MiB |
+
+The representative 120-project and 160-project graphs and their planner-only measurements are recorded in [PR #18](https://github.com/knightfall/dotnet-project-graph-cluster/pull/18).
+
+## First three cap-four batches for maintainer judgement
+
+All three are wave-zero singletons with no prerequisite batches. Greedy selected each seed by distinct downstream count among ready wave-zero projects and found no eligible member with sufficient grouping evidence.
+
+| Batch and member | Proposed one-PR change | Merge-time checks | Known consumers |
+| --- | --- | --- | --- |
+| **B001 · NHibernate.Linq** | Modernise the query provider in isolation while preserving the API and assembly identity used by Orchard.Framework. Investigate its System.ServiceModel reference during the port. | Rebuild Orchard.Framework and the full solution. **Suggested** runtime checks include a representative persisted query, LINQ translation and enumeration against the supported NHibernate version. The graph has no directly referring test suite. | Orchard.Framework is the direct consumer, with 82 known downstream projects across the solution. |
+| **B002 · Orchard command-line tool** | Modernise the command tool while preserving argument parsing, command dispatch and its external invocation contract. Review its System.Web dependency. | Run the command parser suite in `src/Tools/Orchard.Tests` and command-driven Orchard.Specs scenarios. Smoke-test command launch and dispatch against a running test site. | Orchard.Specs, Tools/Orchard.Tests and Orchard.Web are direct consumers. Four projects are downstream. |
+| **B003 · Orchard.Profile** | Modernise the profiling harness and preserve the existing site request and authentication workflows. The project carries a System.Web reference. | Run the profile suite against a configured local site. Check the warmup, admin and blog request scenarios, and confirm Orchard.Web still builds in the solution. | Orchard.Web consumes the ordering constraint. Three projects are downstream. |
+
+For each batch, record **accept**, **split** or **regroup**, the reason, and what establishes that its consumers can keep building. These merge-time checks are review proposals. This pilot ran the clean builds and plan validators.
