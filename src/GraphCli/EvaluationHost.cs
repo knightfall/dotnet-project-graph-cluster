@@ -34,10 +34,16 @@ namespace GraphCli
                 return new EvaluationHost(directory, mode != "dotnet", msbuild);
 
             var host = (string)input.Document["toolchain"]?["host"];
-            var legacy = IsLegacy(input, targets);
-            var desktopCapture = OperatingSystem.IsWindows() && host == "msbuild" &&
-                File.Exists(WorkerPath) && Toolset.TryFindVisualStudio() != null;
-            return new EvaluationHost(directory, legacy || desktopCapture, null);
+            var canUseWorker = OperatingSystem.IsWindows() && File.Exists(WorkerPath);
+            if (host == "msbuild" && canUseWorker && Toolset.TryFindVisualStudio() != null)
+                return new EvaluationHost(directory, true, null);
+            if (!input.Entry.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
+                return new EvaluationHost(directory, ProjectNeedsDesktop(input.Entry), null);
+            if (Toolset.TryRegisterSdk(directory, out var sdkError))
+                return new EvaluationHost(directory, SolutionNeedsDesktop(input, targets), null);
+            if (canUseWorker)
+                return new EvaluationHost(directory, true, null);
+            throw new InvalidOperationException(sdkError);
         }
 
         public static EvaluationHost ForProbe(string[] paths, string mode, string msbuild)
@@ -53,14 +59,6 @@ namespace GraphCli
                 throw new ArgumentException("Use --eval-host auto|msbuild|dotnet.");
             if (mode == "dotnet" && msbuild != null)
                 throw new ArgumentException("--eval-host dotnet conflicts with the Visual Studio --msbuild override.");
-        }
-
-        private static bool IsLegacy(CaptureInput input, IEnumerable<string> targets)
-        {
-            if (!input.Entry.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
-                return ProjectNeedsDesktop(input.Entry);
-            Toolset.RegisterSdk(Path.GetDirectoryName(input.Entry));
-            return SolutionNeedsDesktop(input, targets);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
