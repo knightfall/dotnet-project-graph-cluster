@@ -90,4 +90,22 @@ All three are wave-zero singletons with no prerequisite batches. Greedy selected
 | **B002 · Orchard command-line tool** | Modernise the command tool while preserving argument parsing, command dispatch and its external invocation contract. Review its System.Web dependency. | Run the command parser suite in `src/Tools/Orchard.Tests` and command-driven Orchard.Specs scenarios. Smoke-test command launch and dispatch against a running test site. | Orchard.Specs, Tools/Orchard.Tests and Orchard.Web are direct consumers. Four projects are downstream. |
 | **B003 · Orchard.Profile** | Modernise the profiling harness and preserve the existing site request and authentication workflows. The project carries a System.Web reference. | Run the profile suite against a configured local site. Check the warmup, admin and blog request scenarios, and confirm Orchard.Web still builds in the solution. | Orchard.Web consumes the ordering constraint. Three projects are downstream. |
 
-For each batch, record **accept**, **split** or **regroup**, the reason, and what establishes that its consumers can keep building. These merge-time checks are review proposals. This pilot ran the clean builds and plan validators.
+For each batch, record **accept**, **split** or **regroup**, the reason, and what establishes that its consumers can keep building.
+
+The pinned B002 command tool printed usage and returned 0. All 13 parser tests passed using the restored NUnit 2.7.1 runner's .NET 4 agent. The runner's default single-process runtime is .NET 3.5 and cannot load the .NET Framework 4.8 test assembly. The Orchard.Specs tenant-listing scenario and the Orchard.Profile scenarios still require a configured site. B001's representative query remains a proposed runtime check.
+
+```powershell
+& "$orchard/src/Tools/Orchard/bin/Release/Orchard.exe" '/?'
+& "$orchard/src/packages/NUnit.Runners.2.7.1/tools/nunit-console.exe" `
+    "$orchard/src/Tools/Orchard.Tests/bin/Release/Orchard.Tests.dll" `
+    /nologo /noshadow /nothread /framework:net-4.0 "/result:$out/orchard-command-parser-tests.xml"
+```
+
+## Candidate baseline files
+
+After recording the batch judgements, approve an exact graph and plan pair for the agreed-plan check. If the review requests membership changes, validate the edited plan against its matching graph and record its new file digest. The two generated whole-solution pairs currently have these SHA-256 file digests.
+
+| Pair | `graph.json` | `plan.json` |
+| --- | --- | --- |
+| `cap4` | `500c4f2937ca0e87f1d669f79666318e03ff0fae48723fe101b37e3c4e4f7af5` | `07bef335c2e3b5e37abb835f06278dcc2ea1556dd6064cff507aec0d01a68aa2` |
+| `cap2` | `920f5ab7dfb1557f6253c236dbd0fc3531ac23c73351500c622c444fd37ba5bb` | `f5e1bc96be9a89a057d1cbcd3131c3c2ab63be03ec054e60d8a68943d6d92248` |
