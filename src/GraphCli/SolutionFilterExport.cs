@@ -23,19 +23,29 @@ namespace GraphCli
             }
         }
 
-        public static Source ForValidation(JObject snapshot, string graphFile)
+        public static Source ForValidation(JObject snapshot, string graphFile, bool allowProject = false)
         {
             var scope = snapshot["scope"];
             var mode = (string)scope["mode"];
-            if (mode != "solution" && mode != "solutionTarget")
+            var project = mode == "project";
+            if (mode != "solution" && mode != "solutionTarget" && !(allowProject && project))
             {
                 Console.Error.WriteLine("Solution filters require a solution input. Skipping .slnf export.");
                 return null;
             }
             var entryPoint = (string)scope["entryPoint"];
-            if (string.IsNullOrWhiteSpace(entryPoint) || !entryPoint.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
+            var extension = project ? ".csproj" : ".sln";
+            if (string.IsNullOrWhiteSpace(entryPoint) || !entryPoint.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ||
                 Path.IsPathRooted(entryPoint) || entryPoint.StartsWith("external:", StringComparison.Ordinal))
-                throw new InvalidDataException("The graph has no repository-relative solution entry point.");
+                throw new InvalidDataException($"The graph has no repository-relative {extension} entry point.");
+            string FindEntry(string root)
+            {
+                var resolved = FindSourcePath(root, entryPoint);
+                if (resolved == null || allowProject) return resolved;
+                // Preserve the filter path spelling used in existing report outputs.
+                var normalized = Path.GetFullPath(Path.Combine(root, entryPoint));
+                return File.Exists(normalized) ? normalized : resolved;
+            }
 
             var metadataPath = Path.Combine(Path.GetDirectoryName(graphFile), "run-metadata.json");
             if (File.Exists(metadataPath))
@@ -44,18 +54,39 @@ namespace GraphCli
                 var root = PlanGraph.Value(metadata["inputRoot"]) ?? PlanGraph.Value(metadata["manifest"]?["repositoryRoot"]);
                 if (root != null && Path.IsPathRooted(root))
                 {
-                    var entry = Path.GetFullPath(Path.Combine(root, entryPoint));
-                    if (File.Exists(entry)) return new Source(root, entry);
+                    var originalEntry = PlanGraph.Value(metadata["inputEntry"]);
+                    if (originalEntry != null && Path.IsPathRooted(originalEntry) && File.Exists(originalEntry) &&
+                        ProjectPaths.Id(root, originalEntry) == entryPoint)
+                        return new Source(root, originalEntry);
+                    var entry = FindEntry(root);
+                    if (entry != null) return new Source(root, entry);
                 }
             }
 
             foreach (var directory in new[] { Path.GetDirectoryName(graphFile), Directory.GetCurrentDirectory() })
                 for (var root = new DirectoryInfo(directory); root != null; root = root.Parent)
                 {
-                    var entry = Path.GetFullPath(Path.Combine(root.FullName, entryPoint));
-                    if (File.Exists(entry)) return new Source(root.FullName, entry);
+                    var entry = FindEntry(root.FullName);
+                    if (entry != null) return new Source(root.FullName, entry);
                 }
-            throw new FileNotFoundException($"Cannot locate the graph's solution '{entryPoint}'. Keep run-metadata.json beside graph.json or run from the input checkout.");
+            throw new FileNotFoundException($"Cannot locate the graph input '{entryPoint}'. Keep run-metadata.json beside graph.json or run from the input checkout.");
+        }
+
+        internal static string FindSourcePath(string root, string id)
+        {
+            // Graph IDs preserve identity independent of casing. Recover the actual spelling
+            // so an emitted solution can also be moved to a case-sensitive filesystem.
+            var path = root;
+            foreach (var part in id.Split('/'))
+            {
+                if (part.Length == 0 || part == "." || part == ".." ||
+                    part.IndexOfAny(new[] { '\\', ':', '*', '?' }) >= 0 || !Directory.Exists(path)) return null;
+                var matches = Directory.EnumerateFileSystemEntries(path)
+                    .Where(candidate => StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileName(candidate), part)).Take(2).ToArray();
+                if (matches.Length != 1) return null;
+                path = matches[0];
+            }
+            return File.Exists(path) ? path : null;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -68,12 +99,7 @@ namespace GraphCli
             var solutionProjects = SolutionFile.Parse(source.Entry).ProjectsInOrder
                 .Where(p => p.ProjectType != SolutionProjectType.SolutionFolder)
                 .ToDictionary(p => ProjectPaths.Id(source.Root, p.AbsolutePath), p => p.RelativePath.Replace('/', '\\'), StringComparer.Ordinal);
-            var inventory = new HashSet<string>(graph.Graph.Nodes, StringComparer.Ordinal);
-            // A binary-output constraint orders the schedule without necessarily invoking a build.
-            var buildInvocations = new DirectedGraph(inventory, ((JArray)snapshot["edges"]).OfType<JObject>()
-                .Where(edge => IsBuildInvocation(PlanGraph.Value(edge["kind"])))
-                .Select(edge => (From: PlanGraph.Value(edge["prerequisite"]), To: PlanGraph.Value(edge["consumer"])))
-                .Where(edge => inventory.Contains(edge.From) && inventory.Contains(edge.To)));
+            var buildInvocations = BuildInvocations(snapshot, graph);
             var names = Filenames(batches.Keys);
             var rows = new List<string[]>();
             foreach (var id in names.Keys.OrderBy(id => id, StringComparer.Ordinal))
@@ -101,6 +127,16 @@ namespace GraphCli
         private static bool IsBuildInvocation(string kind) =>
             kind == "projectBuild" || kind == "solutionBuild" || kind == "transitiveBuild" || kind == "customBuild";
 
+        internal static DirectedGraph BuildInvocations(JObject snapshot, PlanGraph graph)
+        {
+            var inventory = new HashSet<string>(graph.Graph.Nodes, StringComparer.Ordinal);
+            // Binary output constraints order the schedule without necessarily invoking a build.
+            return new DirectedGraph(inventory, ((JArray)snapshot["edges"]).OfType<JObject>()
+                .Where(edge => IsBuildInvocation(PlanGraph.Value(edge["kind"])))
+                .Select(edge => (From: PlanGraph.Value(edge["prerequisite"]), To: PlanGraph.Value(edge["consumer"])))
+                .Where(edge => inventory.Contains(edge.From) && inventory.Contains(edge.To)));
+        }
+
         internal static string RelativePath(string directory, string file)
         {
             var from = new Uri(Path.GetFullPath(directory).TrimEnd('\\', '/') + "\\");
@@ -116,16 +152,21 @@ namespace GraphCli
             var result = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var id in ids.OrderBy(id => id, StringComparer.Ordinal))
             {
-                var stem = Regex.Replace(id, "[^a-zA-Z0-9_.-]", "_").Trim('.');
-                if (stem.Length > 80) stem = stem.Substring(0, 80).TrimEnd('.');
-                if (stem.Length == 0 || Regex.IsMatch(stem, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", RegexOptions.IgnoreCase))
-                    stem = "batch-" + stem;
-                var candidate = stem + ".slnf";
-                for (var counter = 2; !available.Add(candidate); counter++)
-                    candidate = stem + "-" + counter.ToString(CultureInfo.InvariantCulture) + ".slnf";
-                result.Add(id, candidate);
+                result.Add(id, UniqueFilename(id, ".slnf", available));
             }
             return result;
+        }
+
+        internal static string UniqueFilename(string name, string extension, HashSet<string> available)
+        {
+            var stem = Regex.Replace(name, "[^a-zA-Z0-9_.-]", "_").Trim('.');
+            if (stem.Length > 80) stem = stem.Substring(0, 80).TrimEnd('.');
+            if (stem.Length == 0 || Regex.IsMatch(stem, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", RegexOptions.IgnoreCase))
+                stem = "batch-" + stem;
+            var candidate = stem + extension;
+            for (var counter = 2; !available.Add(candidate); counter++)
+                candidate = stem + "-" + counter.ToString(CultureInfo.InvariantCulture) + extension;
+            return candidate;
         }
     }
 }

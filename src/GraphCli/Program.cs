@@ -17,6 +17,8 @@ msbuild-graph capture <input.sln|input.csproj> --out <dir> [--host <auto|msbuild
   [--target <project> ...] [--build-target <name>] [--property <Key=Value> ...] [--msbuild-arg <arg> ...]
   [--restore [--restore-tool <auto|msbuild|dotnet|nuget>] [--nuget <path>]] [--max-cpu <n>] [--verbosity <q|m|n|d|diag>] [--allow-failed-build]
 msbuild-graph validate --graph <file> --plan <file> [--out <dir> [--emit-slnf]]
+  plan/validate --out: [--emit-sln] [--emit-slnx] [--sln-group <batch|wave|cone> ...] [--sln-scope <closure|members>]
+  [--sln-path-base <dir>] [--sln-prefix <prefix>] [--sln-flatten-folders] [--sln-exclude-tests]
 msbuild-graph check-agreed --baseline-graph <file> --baseline-plan <file> --candidate-graph <file>
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
 msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
@@ -74,7 +76,8 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         if (args.Length < 2) throw new ArgumentException(Usage);
                         var input = Input(args[1], ".sln", ".csproj");
                         var options = Options(args, 2, CaptureRunner.OptionNames.Concat(new[] { "--manifest", "--max-batch-size",
-                            "--phase", "--out", "--strategy", "--emit-slnf", "--capture", "--capture-out", "--binlog" }).ToArray());
+                            "--phase", "--out", "--strategy", "--emit-slnf", "--capture", "--capture-out", "--binlog" })
+                            .Concat(SolutionSplitOptions.Names).ToArray());
                         var phase = Required(options, "--phase");
                         if (phase != "runtime" && phase != "format") throw new ArgumentException("Use --phase runtime or format.");
                         if (!int.TryParse(Required(options, "--max-batch-size"), NumberStyles.None, CultureInfo.InvariantCulture, out var cap) || cap < 1)
@@ -84,6 +87,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             throw new ArgumentException("The graph command writes JSON to stdout.");
                         var emitFilters = options.ContainsKey("--emit-slnf");
                         if (emitFilters && args[0] != "plan") throw new ArgumentException("--emit-slnf requires the plan command or validate --out.");
+                        var splitOptions = SolutionSplitOptions.Read(options, destination != null);
                         var strategy = "greedy";
                         if (options.TryGetValue("--strategy", out var strategyValue))
                         {
@@ -151,20 +155,21 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             ["graphSeconds"] = graphSeconds, ["planningAndValidationSeconds"] = timer.Elapsed.TotalSeconds,
                             ["captureResults"] = JArray.FromObject(graphEvidence.Captures)
                         };
-                        SolutionFilterExport.Source solution = null;
-                        if (emitFilters && graphInventory.Mode == "solution")
-                            solution = new SolutionFilterExport.Source(graphInput.Root, graphInput.Entry);
-                        else if (emitFilters)
+                        var sourceInfo = new SolutionFilterExport.Source(graphInput.Root, graphInput.Entry);
+                        var solution = emitFilters && graphInventory.Mode == "solution" ? sourceInfo : null;
+                        if (emitFilters && solution == null)
                             Console.Error.WriteLine("Solution filters require a solution input. Skipping .slnf export.");
                         ReportExport.Write(destination, snapshot, proposal.Plan, generatedGraph, proposal.Validation,
-                            proposal.Decisions, metadata, solution, temporaryCapture);
+                            proposal.Decisions, metadata, solution, temporaryCapture, sourceInfo, splitOptions);
                         PrintSummary(generatedGraph, proposal.Validation, snapshot, destination);
                         return proposal.Validation.ExitCode;
                     case "validate":
-                        var files = Options(args, 1, "--graph", "--plan", "--out", "--emit-slnf");
+                        var files = Options(args, 1, new[] { "--graph", "--plan", "--out", "--emit-slnf" }
+                            .Concat(SolutionSplitOptions.Names).ToArray());
                         var exportFilters = files.ContainsKey("--emit-slnf");
                         if (exportFilters && !files.ContainsKey("--out"))
                             throw new ArgumentException("--emit-slnf on validate requires --out.");
+                        var exportSplit = SolutionSplitOptions.Read(files, files.ContainsKey("--out"));
                         var graphFile = Path.GetFullPath(Required(files, "--graph"));
                         var validatedSnapshot = Contracts.Read(graphFile, "graph");
                         var graph = PlanGraph.Read(validatedSnapshot);
@@ -178,13 +183,17 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             {
                                 reportPath = ReportExport.NewDestination(output.Single());
                                 var filterSource = exportFilters ? SolutionFilterExport.ForValidation(validatedSnapshot, graphFile) : null;
+                                var splitSource = exportSplit == null ? null : filterSource ??
+                                    SolutionFilterExport.ForValidation(validatedSnapshot, graphFile, allowProject: true);
                                 JObject exportMetadata = null;
-                                if (filterSource != null)
+                                var usedSource = filterSource ?? splitSource;
+                                if (usedSource != null)
                                 {
                                     toolset = Toolset.Register();
-                                    exportMetadata = new JObject { ["inputRoot"] = filterSource.Root, ["inputEntry"] = filterSource.Entry };
+                                    exportMetadata = new JObject { ["inputRoot"] = usedSource.Root, ["inputEntry"] = usedSource.Entry };
                                 }
-                                ReportExport.Write(reportPath, validatedSnapshot, plan, graph, validation, null, exportMetadata, filterSource);
+                                ReportExport.Write(reportPath, validatedSnapshot, plan, graph, validation, null, exportMetadata,
+                                    filterSource, splitSource: splitSource, splitOptions: exportSplit);
                             }
                             PrintSummary(graph, validation, validatedSnapshot, reportPath);
                             foreach (var batch in validation.Waves.OrderBy(b => b.Value).ThenBy(b => b.Key, StringComparer.Ordinal))
@@ -244,8 +253,9 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
 
         private static Dictionary<string, List<string>> Options(string[] args, int start, params string[] names)
         {
-            var repeatable = new[] { "--target", "--selection", "--property", "--msbuild-arg", "--from-binlog", "--binlog" };
-            var flags = new[] { "--emit-slnf", "--capture", "--restore", "--allow-failed-build" };
+            var repeatable = new[] { "--target", "--selection", "--property", "--msbuild-arg", "--from-binlog", "--binlog", "--sln-group" };
+            var flags = new[] { "--emit-slnf", "--capture", "--restore", "--allow-failed-build", "--emit-sln", "--emit-slnx",
+                "--sln-flatten-folders", "--sln-exclude-tests" };
             var values = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             for (int i = start; i < args.Length;)
             {

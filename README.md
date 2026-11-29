@@ -110,6 +110,15 @@ The Graphviz roadmap groups batches by wave and draws essential dependencies. Re
 
 Keep `run-metadata.json` beside the graph when regenerating filters from another checkout, or run `validate` from the input checkout. Filter paths are relative when the output and solution are on the same volume. A cross-volume filter uses the full solution path.
 
+Add `--emit-sln` or `--emit-slnx` to `plan` or `validate --out` to export standalone solutions alongside the reports. Use `--sln-group batch,wave,cone` to export per-batch, per-wave, and whole-scope solutions. The default group is `batch`. Closure scope includes confirmed C# prerequisites, including projects omitted from the source solution. Use `--sln-scope members` to include only the group's projects. Each format's `index.csv` lists the included projects by count and reports omitted prerequisites, unresolved paths, and members that need a direct build.
+
+~~~powershell
+& $cli validate --graph artifacts/plan-all/graph.json --plan artifacts/edited-plan.json --out artifacts/split-plan --emit-sln --emit-slnx --sln-group batch,wave,cone
+dotnet build artifacts/split-plan/slnx/scope.slnx
+~~~
+
+Use `--sln-flatten-folders` to omit source solution folders, `--sln-exclude-tests` for a production-only grouping, and `--sln-prefix` for output names. When moving the files, pass the intended final directory as `--sln-path-base`, then copy the exports there before opening or building them. The reports link to the generated files and show build commands.
+
 For a mixed solution, restore the requested projects and their dependencies, then rebuild them through the solution to preserve its configuration mappings and solution-level dependencies.
 
 ```powershell

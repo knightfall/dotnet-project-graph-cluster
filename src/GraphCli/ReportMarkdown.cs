@@ -7,6 +7,9 @@ namespace GraphCli
 {
     internal sealed partial class ReportExport
     {
+        private static string SplitSolutionLink(SplitSolutionFile file) =>
+            $"[{file.Filename}]({file.Path}) · `{file.Command}`.";
+
         private string Markdown(IReadOnlyDictionary<string, string> filters)
         {
             var md = new StringBuilder();
@@ -35,6 +38,9 @@ namespace GraphCli
             Line("Trace ordering through [batch dependencies](batch-dependencies.csv), [project dependencies](dependencies.csv) and [evidence](evidence.csv).");
             Line("View the wave roadmap in [batch-graph.dot](batch-graph.dot).");
             if (filters != null) Line("See the [solution filter index](slnf/index.csv) for batch and prerequisite counts.");
+            foreach (var format in splitSolutions.Select(file => file.Format).Distinct(StringComparer.Ordinal))
+                Line($"See the [{format} split solution index]({format}/index.csv) for included projects and prerequisite counts.");
+            foreach (var file in splitSolutions.Where(file => file.Kind != "batch")) Line(SplitSolutionLink(file));
             Line();
             Line("## Batches");
             Line();
@@ -58,6 +64,8 @@ namespace GraphCli
                 }
                 else Line("- The plan author supplied this membership and order.");
                 if (filters != null) Line($"- [Open solution filter](slnf/{filters[id]}).");
+                foreach (var file in splitSolutions.Where(file => file.Kind == "batch" && file.Id == id))
+                    Line("- " + SplitSolutionLink(file));
                 foreach (var dependency in prerequisites[id])
                     Line($"- Prerequisite **{Md(dependency.PrerequisiteBatch)}** from {Md(dependency.PrerequisiteProject)} → {Md(dependency.ConsumerProject)}.");
                 var risks = Members(id).SelectMany(p => Entries(projectRows[p],"risks").Select(r => (Project: p, Signal: r)));

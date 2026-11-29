@@ -18,6 +18,7 @@ namespace GraphCli
         private readonly Dictionary<string, BatchImpact> impacts;
         private readonly Dictionary<string, JToken> projectRows, evidence, contexts, batches;
         private readonly ILookup<string, BatchDependency> prerequisites;
+        private IReadOnlyList<SplitSolutionFile> splitSolutions = Array.Empty<SplitSolutionFile>();
         private string Strategy => PlanGraph.Value(plan["strategy"]) == "islands" ? "islands" : "greedy";
 
         private ReportExport(JObject snapshot, JObject plan, PlanGraph graph, PlanValidation validation,
@@ -47,7 +48,7 @@ namespace GraphCli
 
         public static void Write(string destination, JObject snapshot, JObject plan, PlanGraph graph, PlanValidation validation,
             IReadOnlyDictionary<string, BatchDecision> decisions, JObject metadata, SolutionFilterExport.Source solution = null,
-            string captureDirectory = null)
+            string captureDirectory = null, SolutionFilterExport.Source splitSource = null, SolutionSplitOptions splitOptions = null)
         {
             var timer = Stopwatch.StartNew();
             var exporter = new ReportExport(snapshot, plan, graph, validation, decisions);
@@ -58,6 +59,8 @@ namespace GraphCli
             try
             {
                 var filters = solution == null ? null : SolutionFilterExport.Write(staging, destination, solution, snapshot, graph, exporter.batches);
+                if (splitSource != null && splitOptions != null)
+                    exporter.splitSolutions = SolutionSplitExport.Write(staging, destination, splitSource, splitOptions, snapshot, graph, validation);
                 exporter.WriteFiles(staging, filters);
                 if (metadata != null)
                 {
