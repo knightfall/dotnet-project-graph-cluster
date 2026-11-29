@@ -1,0 +1,92 @@
+{
+  "kind": "graph",
+  "schemaVersion": 1,
+  "policyVersion": 1,
+  "policy": {
+    "phase": "format",
+    "maxBatchSize": 2
+  },
+  "scope": {
+    "mode": "solution",
+    "entryPoint": "tests/host/host.sln",
+    "projects": [
+      "tests/host/sdk/common.csproj",
+      "tests/host/web/common.csproj"
+    ]
+  },
+  "contexts": [
+    {
+      "id": "sdk-net48",
+      "selection": "Release|Any CPU",
+      "configuration": "Release",
+      "platform": "AnyCPU",
+      "targetFramework": "net48",
+      "globalProperties": {
+        "Configuration": "Release",
+        "Platform": "AnyCPU",
+        "TargetFramework": "net48"
+      }
+    },
+    {
+      "id": "sdk-netstandard2.0",
+      "selection": "Release|Any CPU",
+      "configuration": "Release",
+      "platform": "AnyCPU",
+      "targetFramework": "netstandard2.0",
+      "globalProperties": {
+        "Configuration": "Release",
+        "Platform": "AnyCPU",
+        "TargetFramework": "netstandard2.0"
+      }
+    },
+    {
+      "id": "web-net48",
+      "selection": "Release|Any CPU",
+      "configuration": "Release",
+      "platform": "AnyCPU",
+      "targetFramework": "v4.8",
+      "globalProperties": {
+        "Configuration": "Release",
+        "Platform": "AnyCPU"
+      }
+    }
+  ],
+  "projects": [
+    {
+      "id": "tests/host/sdk/common.csproj",
+      "name": "Common",
+      "contexts": [
+        "sdk-net48",
+        "sdk-netstandard2.0"
+      ]
+    },
+    {
+      "id": "tests/host/web/common.csproj",
+      "name": "Common",
+      "contexts": [
+        "web-net48"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "prerequisite": "tests/host/sdk/common.csproj",
+      "consumer": "tests/host/web/common.csproj",
+      "kind": "solutionDependency",
+      "hard": true,
+      "evidenceIds": [
+        "E1"
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "context": "web-net48",
+      "kind": "solutionDependency",
+      "locator": "hand-authored example: Web ProjectDependencies/Sdk"
+    }
+  ],
+  "review": [],
+  "fingerprint": "sha256:b67ca2231d1d0dcd1be90500fcc785bafe95a71461c2fc34235fcce99af9caca"
+}

@@ -1,0 +1,30 @@
+{
+  "kind": "capture",
+  "schemaVersion": 1,
+  "sourceRevision": "hand-authored-example",
+  "repositoryRoot": "../..",
+  "captureCheckout": "C:\\sample\\checkout",
+  "entryPoint": "tests/host/host.sln",
+  "toolchain": {
+    "instance": "Visual Studio 2022 Build Tools",
+    "msbuildPath": "C:\\VS\\MSBuild\\Current\\Bin\\amd64\\MSBuild.exe",
+    "version": "17.14",
+    "architecture": "x64"
+  },
+  "captures": [
+    {
+      "id": "release",
+      "entryPoint": "tests/host/host.sln",
+      "configuration": "Release",
+      "platform": "Any CPU",
+      "globalProperties": {
+        "Configuration": "Release",
+        "Platform": "Any CPU"
+      },
+      "targets": [
+        "Rebuild"
+      ],
+      "logPath": "logs/release.binlog"
+    }
+  ]
+}

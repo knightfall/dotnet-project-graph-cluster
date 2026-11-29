@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+namespace GraphCli
+{
+    internal static class Program
+    {
+        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project>]
+msbuild-graph validate --graph <file> --plan <file>
+msbuild-graph probe <project.csproj> [project.csproj ...]
+Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan with review items.";
+
+        private static int Main(string[] args)
+        {
+            string toolset = null;
+            try
+            {
+                if (args.Length == 1 && (args[0] == "--help" || args[0] == "-h"))
+                {
+                    Console.WriteLine(Usage);
+                    return 0;
+                }
+                if (args.Length == 0) throw new ArgumentException(Usage);
+                switch (args[0])
+                {
+                    case "probe":
+                        if (args.Length < 2) throw new ArgumentException("Specify a project path for probe.");
+                        var paths = args.Skip(1).Select(p => Input(p, ".csproj")).ToArray();
+                        toolset = Toolset.Register();
+                        Console.WriteLine(toolset);
+                        Toolset.Probe(paths);
+                        return 0;
+                    case "plan":
+                        if (args.Length < 2) throw new ArgumentException(Usage);
+                        var input = Input(args[1], ".sln", ".csproj");
+                        var options = Options(args, 2, "--manifest", "--max-batch-size", "--phase", "--out", "--target");
+                        var phase = Required(options, "--phase");
+                        if (phase != "runtime" && phase != "format") throw new ArgumentException("Use --phase runtime or format.");
+                        if (!int.TryParse(Required(options, "--max-batch-size"), NumberStyles.None, CultureInfo.InvariantCulture, out var cap) || cap < 1)
+                            throw new ArgumentException("--max-batch-size requires a positive integer.");
+                        Required(options, "--out");
+                        var manifestPath = Path.GetFullPath(Required(options, "--manifest"));
+                        var manifest = Contracts.Read(manifestPath, "capture");
+                        var root = (string)manifest["repositoryRoot"];
+                        root = root == null ? ProjectPaths.Root(input) : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(manifestPath), root));
+                        if (options.TryGetValue("--target", out var target))
+                        {
+                            if (!input.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("--target requires a solution input.");
+                            toolset = Toolset.Register();
+                            Toolset.FindTarget(input, root, target);
+                        }
+                        throw new InvalidOperationException("Plan generation requires the inventory and planner stages (T03–T08).");
+                    case "validate":
+                        var files = Options(args, 1, "--graph", "--plan");
+                        var graph = Contracts.Read(Required(files, "--graph"), "graph");
+                        var plan = Contracts.Read(Required(files, "--plan"), "plan");
+                        if ((int?)graph["policyVersion"] != 1) throw new InvalidDataException("Expected graph policyVersion 1.");
+                        if ((string)graph["fingerprint"] != Contracts.Fingerprint(graph))
+                            throw new InvalidDataException("Graph fingerprint mismatch. Regenerate the graph snapshot.");
+                        if ((string)plan["graphFingerprint"] != (string)graph["fingerprint"])
+                        {
+                            Console.Error.WriteLine("Plan references a different graph fingerprint. Reopen the matching snapshot.");
+                            return 3;
+                        }
+                        throw new InvalidOperationException("Graph and plan headers match. Full batch validation requires T06.");
+                    default: throw new ArgumentException("Unknown command. " + Usage);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine((toolset == null ? "" : toolset + Environment.NewLine) + ex.Message);
+                return 2;
+            }
+        }
+
+        private static string Input(string value, params string[] extensions)
+        {
+            if (!extensions.Contains(Path.GetExtension(value), StringComparer.OrdinalIgnoreCase) || !File.Exists(value))
+                throw new ArgumentException($"Expected an existing {string.Join(" or ", extensions)} input at '{value}'.");
+            return Path.GetFullPath(value);
+        }
+
+        private static Dictionary<string, string> Options(string[] args, int start, params string[] names)
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = start; i < args.Length; i += 2)
+            {
+                var key = args[i];
+                if (!names.Contains(key) || values.ContainsKey(key)) throw new ArgumentException($"Unknown or repeated option '{key}'.");
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--"))
+                    throw new ArgumentException($"Supply a value for {key}.");
+                values.Add(key, args[i + 1]);
+            }
+            return values;
+        }
+
+        private static string Required(Dictionary<string, string> options, string key)
+        {
+            if (!options.TryGetValue(key, out var value)) throw new ArgumentException($"Missing required option {key}.");
+            return value;
+        }
+    }
+}
