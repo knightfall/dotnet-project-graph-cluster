@@ -159,6 +159,41 @@ namespace GraphCli.Tests
         }
 
         [TestMethod]
+        public void SubjectReductionStaysScopedToEvaluationContextAndPreservesRoleUncertainty()
+        {
+            // Finding 1: A Debug-only edge A -> B must not hide A from a Release suite referencing A and B.
+            var inventory = Projects("a", "b", "suite");
+            inventory.ById["a.csproj"].SolutionFolder = "Alpha";
+            inventory.ById["b.csproj"].SolutionFolder = "Beta";
+            Signal(inventory, "suite", "IsTestProject");
+            var debugEdge = new Observation { Kind = "projectDeclaration", Prerequisite = "a.csproj", Consumer = "b.csproj", Selection = "Debug" };
+            var report = Report(debugEdge, Declaration("a", "suite"), Declaration("b", "suite"));
+            var graph = SchedulingGraph.Create(inventory, report, null, "format", 4);
+            var suite = Project(graph, "suite")["test"];
+            Assert.AreEqual("wide", (string)suite["breadth"]);
+            CollectionAssert.AreEquivalent(new[] { "a.csproj", "b.csproj" }, suite["subjects"].Values<string>().ToArray());
+
+            // Also verify evaluation-instance isolation within the same selection (e.g. net48 vs net10.0).
+            var tfmReport = Report(
+                new Observation { Kind = "projectDeclaration", Prerequisite = "a.csproj", Consumer = "b.csproj", Selection = "Release", ProducerEvaluation = "a-net48", ConsumerEvaluation = "b-net48" },
+                new Observation { Kind = "projectDeclaration", Prerequisite = "a.csproj", Consumer = "suite.csproj", Selection = "Release", ProducerEvaluation = "a-net10", ConsumerEvaluation = "suite-net10" },
+                new Observation { Kind = "projectDeclaration", Prerequisite = "b.csproj", Consumer = "suite.csproj", Selection = "Release", ProducerEvaluation = "b-net10", ConsumerEvaluation = "suite-net10" });
+            graph = SchedulingGraph.Create(inventory, tfmReport, null, "format", 4);
+            Assert.AreEqual("wide", (string)Project(graph, "suite")["test"]["breadth"]);
+
+            // Finding 2: Project-mode support helper removed by subject reduction must still keep suite uncertain.
+            var projectInventory = Projects("helper", "billing", "billing-suite");
+            projectInventory.Mode = "project";
+            projectInventory.EntryPoint = "billing-suite.csproj";
+            projectInventory.ById["billing.csproj"].SolutionFolder = "Billing";
+            Signal(projectInventory, "helper", "GraphTestSupport");
+            Signal(projectInventory, "billing-suite", "IsTestProject");
+            var projectReport = Report(Declaration("helper", "billing"), Declaration("helper", "billing-suite"), Declaration("billing", "billing-suite"));
+            graph = SchedulingGraph.Create(projectInventory, projectReport, null, "format", 4);
+            Assert.AreEqual("uncertain", (string)Project(graph, "billing-suite")["test"]["breadth"]);
+        }
+
+        [TestMethod]
         public void ModuleResolutionSkipsLifecycleFoldersAndFoldsDottedFeatureFamilies()
         {
             var inventory = new InventoryData { Mode = "solution", EntryPoint = "test.sln", ConsumerVisibility = "test visibility" };

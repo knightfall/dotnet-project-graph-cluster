@@ -77,18 +77,16 @@ namespace GraphCli
             var contexts = new JArray();
             var roles = inventory.Projects.ToDictionary(p => p.Id, ProjectClassification.Role, StringComparer.Ordinal);
             var modules = ProjectClassification.ResolveModules(inventory.Projects, roles);
-            var declarations = report.Observations.Where(o => o.Kind == "projectDeclaration").ToLookup(o => o.Consumer, StringComparer.Ordinal);
-            var compileGraph = new DirectedGraph(inventory.ById.Keys, report.Observations
-                .Where(o => o.Kind == "projectDeclaration" && o.Prerequisite != null &&
-                    inventory.ById.ContainsKey(o.Prerequisite) && inventory.ById.ContainsKey(o.Consumer))
-                .Select(o => (o.Prerequisite, o.Consumer)));
+            var declarationRows = report.Observations.Where(o => o.Kind == "projectDeclaration").ToList();
+            var declarations = declarationRows.ToLookup(o => o.Consumer, StringComparer.Ordinal);
+            var compileGraphs = BuildCompileGraphs(declarationRows);
             foreach (var project in inventory.Projects)
             {
                 var id = project.Id;
                 var inScope = scope.Contains(id);
                 var review = members[id];
                 var risks = RiskRows(project);
-                var test = ClassifySuite(id, roles, modules, declarations, compileGraph);
+                var test = ClassifySuite(id, roles, modules, declarations, compileGraphs);
                 var disposition = inScope ? (review.Count == 0 ? "schedulable" : "review") :
                     project.Mappings.Count > 0 && project.Mappings.Values.All(m => !m.Selected) && !project.Traversed
                         ? "intentionallyExcluded" : "outsideScope";
@@ -279,21 +277,62 @@ namespace GraphCli
             return risks;
         }
 
+        private Dictionary<string, DirectedGraph> BuildCompileGraphs(List<Observation> declarationRows)
+        {
+            var graphs = new Dictionary<string, DirectedGraph>(StringComparer.Ordinal);
+            foreach (var group in declarationRows.Where(o => o.Prerequisite != null &&
+                inventory.ById.ContainsKey(o.Prerequisite) && inventory.ById.ContainsKey(o.Consumer))
+                .GroupBy(o => o.Selection ?? "", StringComparer.Ordinal))
+            {
+                var nodes = new HashSet<string>(StringComparer.Ordinal);
+                var edges = new List<(string From, string To)>();
+                foreach (var o in group)
+                {
+                    var from = o.ProducerEvaluation ?? o.Prerequisite;
+                    var to = o.ConsumerEvaluation ?? o.Consumer;
+                    nodes.Add(from);
+                    nodes.Add(to);
+                    edges.Add((from, to));
+                }
+                graphs[group.Key] = new DirectedGraph(nodes, edges);
+            }
+            return graphs;
+        }
+
         private JObject ClassifySuite(string project, Dictionary<string, string> roles, Dictionary<string, string> modules,
-            ILookup<string, Observation> declarations, DirectedGraph compileGraph)
+            ILookup<string, Observation> declarations, Dictionary<string, DirectedGraph> compileGraphs)
         {
             var id = roles[project];
             if (id != "test") return new JObject { ["role"] = id };
-            var direct = Unique(declarations[project].Select(d => d.Prerequisite)).ToList();
+            var rows = declarations[project].ToList();
+            var direct = Unique(rows.Select(d => d.Prerequisite)).ToList();
             var production = direct.Where(p => roles.TryGetValue(p, out var role) &&
                 role != "test" && (role != "support" || inventory.Mode == "project")).ToList();
-            var ancestors = production.ToDictionary(p => p, p => new HashSet<string>(
-                compileGraph.Walk(new[] { p }, reverse: true).Keys, StringComparer.Ordinal), StringComparer.Ordinal);
-            var subjects = production.Where(p => !production.Any(q => q != p &&
-                ancestors[q].Contains(p) && !ancestors[p].Contains(q))).ToList();
+            var productionSet = new HashSet<string>(production, StringComparer.Ordinal);
+            var subjectSet = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var contextGroup in rows.Where(r => r.Prerequisite != null && productionSet.Contains(r.Prerequisite))
+                .GroupBy(r => (Selection: r.Selection ?? "", ConsumerEval: r.ConsumerEvaluation ?? "")))
+            {
+                compileGraphs.TryGetValue(contextGroup.Key.Selection, out var graph);
+                var contextTargets = contextGroup
+                    .Select(r => (Project: r.Prerequisite, Node: r.ProducerEvaluation ?? r.Prerequisite))
+                    .Distinct()
+                    .ToList();
+                var ancestors = contextTargets.Select(t => t.Node).Distinct(StringComparer.Ordinal)
+                    .ToDictionary(node => node, node => graph != null && graph.Nodes.Contains(node)
+                        ? new HashSet<string>(graph.Walk(new[] { node }, reverse: true).Keys, StringComparer.Ordinal)
+                        : new HashSet<string>(new[] { node }, StringComparer.Ordinal), StringComparer.Ordinal);
+                foreach (var target in contextTargets)
+                {
+                    var covered = contextTargets.Any(other => other.Project != target.Project &&
+                        ancestors[other.Node].Contains(target.Node) && !ancestors[target.Node].Contains(other.Node));
+                    if (!covered) subjectSet.Add(target.Project);
+                }
+            }
+            var subjects = Unique(subjectSet).ToList();
             var known = Unique(subjects.Where(p => modules[p] != null).Select(p => modules[p])).ToList();
             var unmoduled = subjects.Where(p => modules[p] == null).ToList();
-            var unknown = subjects.Any(p => roles[p] == "uncertain" || roles[p] == "support") ||
+            var unknown = production.Any(p => roles[p] == "uncertain" || roles[p] == "support") ||
                 direct.Any(p => !roles.ContainsKey(p));
             var distinctGroups = known.Count + unmoduled.Count;
             var breadth = subjects.Count == 0 ? "uncertain" :
@@ -304,7 +343,7 @@ namespace GraphCli
             {
                 ["role"] = "test", ["breadth"] = breadth, ["modules"] = Array(known),
                 ["subjects"] = Array(subjects), ["productionReferences"] = Array(production),
-                ["evidenceIds"] = Array(Unique(declarations[project].Select(Record)))
+                ["evidenceIds"] = Array(Unique(rows.Select(Record)))
             };
         }
 
