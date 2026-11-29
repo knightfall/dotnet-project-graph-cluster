@@ -1,0 +1,15 @@
+{
+  "kind": "plan",
+  "schemaVersion": 1,
+  "graphFingerprint": "sha256:b67ca2231d1d0dcd1be90500fcc785bafe95a71461c2fc34235fcce99af9caca",
+  "batches": [
+    {
+      "id": "B001",
+      "members": [
+        "tests/host/sdk/common.csproj",
+        "tests/host/web/common.csproj"
+      ]
+    }
+  ],
+  "review": []
+}

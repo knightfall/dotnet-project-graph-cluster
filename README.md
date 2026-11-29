@@ -1,0 +1,28 @@
+# MSBuild project graph cluster
+
+This Windows x64 command-line tool plans modernisation work from MSBuild evidence. The command shell and version 1 file examples are the first implementation step. The [implementation plan](docs/planning/implementation/README.md) tracks the inventory, validator and planner.
+
+## Build and test locally
+
+Install a .NET SDK and Visual Studio 2022 17.14 or newer, or the corresponding Build Tools. Include MSBuild, the Web development build tools (the ASP.NET and web development workload in Visual Studio), and the .NET Framework 4.8 targeting pack for building classic applications. NuGet can supply the CLI compiler's reference assemblies. Use an SDK compatible with the selected full-framework MSBuild for SDK-style *evaluation*. See [Microsoft's SDK compatibility table](https://learn.microsoft.com/en-us/dotnet/core/porting/versioning-sdk-msbuild-vs).
+
+```powershell
+dotnet restore tests/GraphCli.Tests/GraphCli.Tests.csproj
+dotnet test tests/GraphCli.Tests/GraphCli.Tests.csproj -c Release --no-restore
+$cli = ".\src\GraphCli\bin\Release\net48\msbuild-graph.exe"
+& $cli --help
+& $cli probe tests/host/Web/Common.csproj tests/host/Sdk/Common.csproj
+& $cli probe tests/host/Broken.csproj
+```
+
+The probe prints the selected installation, MSBuild executable and version, evaluated imports, SDK version and compile items with their defining import. The last command intentionally fails with exit 2. Set `GRAPH_VS_INSTANCE` to an installed Visual Studio root to select it. Default discovery prefers VS 2022. To pin the SDK in the isolated smoke fixture, set `GRAPH_TEST_SDK_VERSION` to an installed compatible SDK version before running the tests. Production evaluation uses the source tree's SDK resolution.
+
+## File contract
+
+[The example files](examples/v1) are hand-authored examples. The capture manifest records the original checkout and toolchain. Resolve log paths and an explicit `repositoryRoot` relative to the manifest, and entry points relative to that root. When the root is omitted, walk up from the input to the nearest Git checkout, falling back to the input directory. Each capture identifies its solution selection and effective invocation properties. Each evaluated project context records its own configuration, platform, framework and global properties. Two SDK contexts in the example belong to one changeable project.
+
+Project IDs use normalised repository-relative paths, forward slashes and invariant lowercase. Keep the original spelling for display. Distinct files colliding under Windows path semantics are an input error. A same-volume path outside the root receives the prefix `external:` and a relative path including its upward traversal. A cross-volume path needs a source mapping before it can contribute a portable identity.
+
+A version 1 graph records scope, projects, contexts, typed edges with evidence IDs, review dispositions and the phase and cap. Every graph field except the top-level `fingerprint` contributes to SHA-256. Recursively sort object keys ordinally and graph set arrays by the ordinal compact JSON of each canonical element. Hash the resulting compact JSON as UTF-8 without BOM. Use JSON strings for labels and identifiers, integers for counts and booleans for flags. Keep timestamps and absolute capture paths in the manifest. The plan references the digest and holds opaque batch IDs, ordered project IDs and review project IDs. Membership order is significant.
+
+The shell reserves `plan` and `validate` as shown by `--help`. Full generation and semantic validation arrive in T08 and T06 respectively. Exit 0 denotes success, 2 invalid invocation/input, 3 an invalid plan, and 4 a valid plan with in-scope review work.
