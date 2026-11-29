@@ -60,7 +60,7 @@ namespace GraphCli
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static Dictionary<string, string> Write(string staging, string destination, Source source,
-            PlanGraph graph, IReadOnlyDictionary<string, JToken> batches)
+            JObject snapshot, PlanGraph graph, IReadOnlyDictionary<string, JToken> batches)
         {
             var folder = Path.Combine(staging, "slnf");
             Directory.CreateDirectory(folder);
@@ -68,24 +68,38 @@ namespace GraphCli
             var solutionProjects = SolutionFile.Parse(source.Entry).ProjectsInOrder
                 .Where(p => p.ProjectType != SolutionProjectType.SolutionFolder)
                 .ToDictionary(p => ProjectPaths.Id(source.Root, p.AbsolutePath), p => p.RelativePath.Replace('/', '\\'), StringComparer.Ordinal);
+            var inventory = new HashSet<string>(graph.Graph.Nodes, StringComparer.Ordinal);
+            // A binary-output constraint orders the schedule without necessarily invoking a build.
+            var buildInvocations = new DirectedGraph(inventory, ((JArray)snapshot["edges"]).OfType<JObject>()
+                .Where(edge => IsBuildInvocation(PlanGraph.Value(edge["kind"])))
+                .Select(edge => (From: PlanGraph.Value(edge["prerequisite"]), To: PlanGraph.Value(edge["consumer"])))
+                .Where(edge => inventory.Contains(edge.From) && inventory.Contains(edge.To)));
             var names = Filenames(batches.Keys);
             var rows = new List<string[]>();
             foreach (var id in names.Keys.OrderBy(id => id, StringComparer.Ordinal))
             {
                 var members = batches[id]["members"].Values<string>().ToArray();
-                var closure = graph.Graph.Walk(members, reverse: true).Keys;
-                var projects = closure.Where(solutionProjects.ContainsKey).Select(p => solutionProjects[p])
+                var included = graph.Graph.Walk(members, reverse: true).Keys.Where(solutionProjects.ContainsKey).ToArray();
+                var projects = included.Select(project => solutionProjects[project])
                     .OrderBy(path => path, StringComparer.Ordinal).ToArray();
+                var covered = buildInvocations.Walk(included, reverse: true);
+                var uncovered = members.Where(project => !covered.ContainsKey(project)).ToArray();
                 if (projects.Length == 0)
                     Console.Error.WriteLine($"Batch '{id}' has no projects in the solution. Its filter has no build roots.");
+                if (uncovered.Length > 0)
+                    Console.Error.WriteLine($"Batch '{id}' requires direct project builds for: {string.Join(", ", uncovered)}.");
                 var filter = new JObject { ["solution"] = new JObject { ["path"] = solutionPath, ["projects"] = new JArray(projects) } };
                 ReportExport.Save(folder, names[id], filter.ToString() + "\n");
                 rows.Add(new[] { id, names[id], members.Length.ToString(CultureInfo.InvariantCulture),
-                    projects.Length.ToString(CultureInfo.InvariantCulture) });
+                    projects.Length.ToString(CultureInfo.InvariantCulture), string.Join(", ", uncovered) });
             }
-            ReportExport.Csv(folder, "index.csv", new[] { "BatchId", "SolutionFilter", "BatchMemberCount", "ClosureProjectCount" }, rows);
+            ReportExport.Csv(folder, "index.csv",
+                new[] { "BatchId", "SolutionFilter", "BatchMemberCount", "ClosureProjectCount", "MembersRequiringDirectBuild" }, rows);
             return names;
         }
+
+        private static bool IsBuildInvocation(string kind) =>
+            kind == "projectBuild" || kind == "solutionBuild" || kind == "transitiveBuild" || kind == "customBuild";
 
         internal static string RelativePath(string directory, string file)
         {

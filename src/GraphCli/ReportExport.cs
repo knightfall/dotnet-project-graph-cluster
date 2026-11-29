@@ -56,7 +56,7 @@ namespace GraphCli
             Directory.CreateDirectory(staging);
             try
             {
-                var filters = solution == null ? null : SolutionFilterExport.Write(staging, destination, solution, graph, exporter.batches);
+                var filters = solution == null ? null : SolutionFilterExport.Write(staging, destination, solution, snapshot, graph, exporter.batches);
                 exporter.WriteFiles(staging, filters);
                 if (metadata != null)
                 {

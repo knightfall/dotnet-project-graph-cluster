@@ -41,20 +41,30 @@ namespace GraphCli.Tests
                 const string app = "appa/appa.csproj";
                 const string tool = "appb/appb.csproj";
                 const string external = "external-project.csproj";
+                const string reached = "reached-project.csproj";
+                const string binaryOnly = "binary-only.csproj";
+                const string isolated = "isolated.csproj";
+                var scope = new[] { shared, app, tool, external, reached, binaryOnly, isolated };
                 var snapshot = FrontierGreedyTests.Snapshot(4,
-                    new[] { shared, app, tool, external, "outside/outside.csproj" }.Select(id => Project(id)),
-                    new[] { Edge(shared, external), Edge(external, app), Edge(shared, tool) });
+                    scope.Concat(new[] { "outside/outside.csproj" }).Select(id => Project(id)),
+                    new[] { Dependency(shared, external), Dependency(external, app), Dependency(shared, tool),
+                        Dependency(reached, external, "transitiveBuild", false), Dependency(binaryOnly, app, "currentOutput") });
                 snapshot["scope"] = new JObject
                 {
                     ["mode"] = "solutionTarget", ["entryPoint"] = "targets.sln",
-                    ["targets"] = new JArray(app, tool), ["projects"] = new JArray(shared, app, tool, external)
+                    ["targets"] = new JArray(app, tool), ["projects"] = new JArray(scope)
                 };
                 snapshot["fingerprint"] = Contracts.Fingerprint(snapshot);
-                var plan = Plan(snapshot, Batch("base", shared, external), Batch("app/unsafe", app), Batch("app\\unsafe", tool));
+                var plan = Plan(snapshot, Batch("base", shared, external), Batch("app/unsafe", binaryOnly, reached, app),
+                    Batch("app\\unsafe", tool), Batch("isolated", isolated));
                 File.WriteAllText(Path.Combine(root, "graph.json"), snapshot.ToString());
                 File.WriteAllText(Path.Combine(root, "plan.json"), plan.ToString());
                 const string validate = "validate --graph graph.json --plan plan.json --emit-slnf --out ";
-                CommandTests.Run(0, validate + "first", root);
+                var warnings = CommandTests.Run(0, validate + "first", root);
+                StringAssert.Contains(warnings, "Batch 'base' requires direct project builds for: " + external + ".");
+                StringAssert.Contains(warnings, "Batch 'app/unsafe' requires direct project builds for: " + binaryOnly + ".");
+                StringAssert.Contains(warnings, "Batch 'isolated' requires direct project builds for: " + isolated + ".");
+                Assert.IsFalse(warnings.Contains(reached));
                 CommandTests.Run(0, validate + "second", root);
                 var first = Path.Combine(root, "first", "slnf");
                 var second = Path.Combine(root, "second", "slnf");
@@ -63,10 +73,23 @@ namespace GraphCli.Tests
                 var filter = JObject.Parse(File.ReadAllText(Path.Combine(first, "app_unsafe.slnf")))["solution"];
                 Assert.AreEqual(@"..\..\targets.sln", (string)filter["path"]);
                 CollectionAssert.AreEqual(new[] { @"AppA\AppA.csproj", @"Shared\Shared.csproj" }, filter["projects"].Values<string>().ToArray());
-                StringAssert.Contains(File.ReadAllText(Path.Combine(first, "index.csv")), "\"base\",\"base.slnf\",\"2\",\"1\"");
-                Assert.AreEqual(3, Directory.GetFiles(first, "*.slnf").Length);
+                var index = File.ReadAllText(Path.Combine(first, "index.csv"));
+                StringAssert.Contains(index, "ClosureProjectCount,MembersRequiringDirectBuild");
+                StringAssert.Contains(index, "\"base\",\"base.slnf\",\"2\",\"1\",\"external-project.csproj\"");
+                StringAssert.Contains(index, "\"app/unsafe\",\"app_unsafe.slnf\",\"3\",\"2\",\"binary-only.csproj\"");
+                StringAssert.Contains(index, "\"app\\unsafe\",\"app_unsafe-2.slnf\",\"1\",\"2\",\"\"");
+                StringAssert.Contains(index, "\"isolated\",\"isolated.slnf\",\"1\",\"0\",\"isolated.csproj\"");
+                Assert.AreEqual(4, Directory.GetFiles(first, "*.slnf").Length);
             }
             finally { Directory.Delete(root, true); }
+        }
+
+        private static JObject Dependency(string from, string to, string kind = "projectBuild", bool hard = true)
+        {
+            var edge = Edge(from, to);
+            edge["kind"] = kind;
+            edge["hard"] = hard;
+            return edge;
         }
 
         [TestMethod]
