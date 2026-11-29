@@ -1,0 +1,56 @@
+{
+  "sourceRevision": "5953441c0b9ed91db83c7cd824aa13016f3c7940",
+  "captureCheckout": "E:\\projects\\msbuild-graph\\orchard-capture",
+  "toolchain": {
+    "instance": "Visual Studio Professional 2026",
+    "instanceVersion": "18.8.12021.73",
+    "msbuildPath": "C:\\Program Files\\Microsoft Visual Studio\\18\\Professional\\MSBuild\\Current\\Bin\\amd64\\MSBuild.exe",
+    "version": "18.8.2.30814",
+    "architecture": "x64",
+    "selectedComponents": [
+      "Microsoft.Component.MSBuild",
+      "Microsoft.Net.Component.4.7.2.TargetingPack",
+      "Microsoft.VisualStudio.ComponentGroup.WebToolsExtensions",
+      "Microsoft.VisualStudio.ComponentGroup.WebToolsExtensions.CMake",
+      "Microsoft.VisualStudio.Workload.CoreEditor",
+      "Microsoft.VisualStudio.Workload.NativeCrossPlat",
+      "Microsoft.VisualStudio.Workload.NativeDesktop"
+    ]
+  },
+  "referenceAssemblies": "Microsoft.NETFramework.ReferenceAssemblies.net48/1.0.3",
+  "effectiveFrameworks": [
+    ".NETFramework,Version=v4.8"
+  ],
+  "captures": [
+    {
+      "id": "orchard-release",
+      "entryPoint": "src/Orchard.sln",
+      "configuration": "Release",
+      "platform": "Any CPU",
+      "targets": [
+        "Rebuild"
+      ],
+      "logPath": "orchard-release.binlog",
+      "sha256": "a05928566512631c4492206999416ee1b3ff61c71981ddf0fd16249684a1ee5a",
+      "byteLength": 3066821,
+      "exit": 0,
+      "elapsedSeconds": 50.786,
+      "sampledParentPeakBytes": 151064576
+    },
+    {
+      "id": "framework-release",
+      "entryPoint": "src/Orchard/Orchard.Framework.csproj",
+      "configuration": "Release",
+      "platform": "AnyCPU",
+      "targets": [
+        "Rebuild"
+      ],
+      "logPath": "framework-release.binlog",
+      "sha256": "519fcfd6cf3ab9c67662567c4a032855785695461eff743cb7125f130fc25f26",
+      "byteLength": 259360,
+      "exit": 0,
+      "elapsedSeconds": 2.018,
+      "sampledParentPeakBytes": 78548992
+    }
+  ]
+}

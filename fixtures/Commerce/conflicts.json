@@ -1,0 +1,115 @@
+[
+  {
+    "name": "context union",
+    "nodes": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "constraints": [
+      [
+        "A",
+        "B",
+        "Debug"
+      ],
+      [
+        "B",
+        "A",
+        "Release"
+      ],
+      [
+        "B",
+        "C",
+        "Release"
+      ]
+    ],
+    "expected": {
+      "cycle": "cross-configuration",
+      "members": [
+        "A",
+        "B"
+      ],
+      "inherited": [
+        "C"
+      ],
+      "schedulable": [
+        "D"
+      ]
+    }
+  },
+  {
+    "name": "framework projection",
+    "nodes": [
+      "A",
+      "B"
+    ],
+    "instances": [
+      [
+        "A/net48",
+        "B/net48"
+      ],
+      [
+        "B/netstandard2.0",
+        "A/netstandard2.0"
+      ]
+    ],
+    "expected": {
+      "cycle": "projection",
+      "members": [
+        "A",
+        "B"
+      ]
+    }
+  },
+  {
+    "name": "overlap and diamond",
+    "nodes": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+    ],
+    "causes": {
+      "one": [
+        "A"
+      ],
+      "two": [
+        "E"
+      ]
+    },
+    "constraints": [
+      [
+        "A",
+        "B"
+      ],
+      [
+        "A",
+        "C"
+      ],
+      [
+        "B",
+        "D"
+      ],
+      [
+        "C",
+        "D"
+      ],
+      [
+        "E",
+        "D"
+      ]
+    ],
+    "expected": {
+      "downstream": {
+        "one": 3,
+        "two": 1
+      },
+      "causesAtD": [
+        "one",
+        "two"
+      ]
+    }
+  }
+]

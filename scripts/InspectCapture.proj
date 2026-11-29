@@ -1,0 +1,48 @@
+<Project DefaultTargets="Inspect">
+  <!-- Independent capture inventory used to check the extractor's answers. -->
+  <UsingTask TaskName="ListEvaluations" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Binlog ParameterType="System.String" Required="true" />
+      <InventoryFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Reference Include="$(MSBuildToolsPath)\Microsoft.Build.dll" />
+      <Using Namespace="System.Collections" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="Microsoft.Build.Logging" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var rows = new SortedSet<string>(StringComparer.Ordinal);
+        var log = new BinaryLogReplayEventSource();
+        log.AnyEventRaised += (sender, entry) =>
+        {
+            var evaluation = entry as ProjectEvaluationFinishedEventArgs;
+            if (evaluation == null || !evaluation.ProjectFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                return;
+            var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in evaluation.Properties ?? new object[0])
+            {
+                if (property is DictionaryEntry)
+                {
+                    var pair = (DictionaryEntry)property;
+                    props[(string)pair.Key] = Convert.ToString(pair.Value);
+                }
+                else
+                {
+                    var pair = (KeyValuePair<string, string>)property;
+                    props[pair.Key] = pair.Value;
+                }
+            }
+            string[] fields = { "Configuration", "Platform", "TargetFrameworkIdentifier", "TargetFrameworkVersion", "TargetFramework", "IsCrossTargetingBuild" };
+            rows.Add(evaluation.ProjectFile + "\t" + string.Join("\t", fields.Select(k => props.ContainsKey(k) ? props[k] : "")));
+        };
+        log.Replay(Binlog);
+        File.WriteAllLines(InventoryFile, new[] { "Project\tConfiguration\tPlatform\tFrameworkIdentifier\tFrameworkVersion\tTargetFramework\tOuter" }.Concat(rows));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="Inspect">
+    <ListEvaluations Binlog="$(Binlog)" InventoryFile="$(InventoryFile)" />
+  </Target>
+</Project>
