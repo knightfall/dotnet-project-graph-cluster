@@ -37,3 +37,14 @@ After running the [fixture capture](fixtures/Commerce/README.md), inspect a sele
 ```
 
 The JSON records per-selection membership, mappings, evaluated instances, source imports and direct declarations. A project may have several evaluations under the same solution selection. A reference with multiple unresolved framework matches retains its candidate evaluation IDs for reconciliation with logged builds. A failed branch retains its diagnostic while other reachable projects remain available. Verify observed build execution and binary provenance against the capture logs.
+
+## Inspect captured build evidence
+
+```powershell
+& $cli evidence fixtures/Commerce/Commerce.sln --manifest artifacts/commerce/solution.json > evidence.json
+./scripts/VerifyEvidence.ps1 -Cli $cli -CommerceCapture artifacts/commerce
+```
+
+The evidence command reads MSBuild Structured Logger records, validates available capture metadata and reports coverage by evaluated project instance. A successful compilation establishes observed coverage. A clean-only or incremental capture can therefore leave expected coverage gaps. The JSON retains diagnostics for missing, failed and mismatched captures.
+
+Resolver observations retain the direct or transitive output parameter, task context, resolved path and original reference metadata. Binary ownership requires a current compiler output and any observed copy chain. The capture recipe uses English MSBuild task messages for actual copy operations. Captures in other locales can leave copy ownership unresolved. The source check compares tracked input files and root build settings against a recorded Git revision when available.
