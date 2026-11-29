@@ -35,6 +35,19 @@ namespace GraphCli.Tests
         }
 
         [TestMethod]
+        public void PairsDedicatedSingleSubjectTestWithUnmoduledProductionSeedWithoutPullingOtherProduction()
+        {
+            var toolTests = Suite("tool.tests", "dedicated", new[] { "tool" });
+            toolTests["test"]["subjects"] = new JArray("tool");
+            var graph = Snapshot(4, new[] { Project("tool"), Project("consumer"), toolTests },
+                new[] { Edge("tool", "tool.tests"), Edge("tool", "consumer") });
+            var proposal = FrontierGreedy.Generate(graph, PlanGraph.Read(graph));
+            var assignments = proposal.Validation.Assignments;
+            Assert.AreEqual(assignments["tool"].Id, assignments["tool.tests"].Id);
+            Assert.AreNotEqual(assignments["tool"].Id, assignments["consumer"].Id);
+        }
+
+        [TestMethod]
         public void GroupsFeatureSiblingsAndStopsForDifferentMigrationRisks()
         {
             var config = Project("compiler","payments");

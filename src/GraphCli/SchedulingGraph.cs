@@ -76,15 +76,19 @@ namespace GraphCli
             var reviews = new JArray();
             var contexts = new JArray();
             var roles = inventory.Projects.ToDictionary(p => p.Id, ProjectClassification.Role, StringComparer.Ordinal);
-            var modules = inventory.Projects.ToDictionary(p => p.Id, ProjectClassification.Module, StringComparer.Ordinal);
+            var modules = ProjectClassification.ResolveModules(inventory.Projects, roles);
             var declarations = report.Observations.Where(o => o.Kind == "projectDeclaration").ToLookup(o => o.Consumer, StringComparer.Ordinal);
+            var compileGraph = new DirectedGraph(inventory.ById.Keys, report.Observations
+                .Where(o => o.Kind == "projectDeclaration" && o.Prerequisite != null &&
+                    inventory.ById.ContainsKey(o.Prerequisite) && inventory.ById.ContainsKey(o.Consumer))
+                .Select(o => (o.Prerequisite, o.Consumer)));
             foreach (var project in inventory.Projects)
             {
                 var id = project.Id;
                 var inScope = scope.Contains(id);
                 var review = members[id];
                 var risks = RiskRows(project);
-                var test = ClassifySuite(id, roles, modules, declarations);
+                var test = ClassifySuite(id, roles, modules, declarations, compileGraph);
                 var disposition = inScope ? (review.Count == 0 ? "schedulable" : "review") :
                     project.Mappings.Count > 0 && project.Mappings.Values.All(m => !m.Selected) && !project.Traversed
                         ? "intentionallyExcluded" : "outsideScope";
@@ -276,21 +280,31 @@ namespace GraphCli
         }
 
         private JObject ClassifySuite(string project, Dictionary<string, string> roles, Dictionary<string, string> modules,
-            ILookup<string, Observation> declarations)
+            ILookup<string, Observation> declarations, DirectedGraph compileGraph)
         {
             var id = roles[project];
             if (id != "test") return new JObject { ["role"] = id };
             var direct = Unique(declarations[project].Select(d => d.Prerequisite)).ToList();
             var production = direct.Where(p => roles.TryGetValue(p, out var role) &&
                 role != "test" && (role != "support" || inventory.Mode == "project")).ToList();
-            var known = Unique(production.Where(p => modules[p] != null).Select(p => modules[p])).ToList();
-            var unknown = production.Any(p => modules[p] == null || roles[p] == "uncertain" ||
-                roles[p] == "support") || direct.Any(p => !roles.ContainsKey(p));
-            var breadth = known.Count > 1 ? "wide" : !unknown && known.Count == 1 ? "dedicated" : "uncertain";
+            var ancestors = production.ToDictionary(p => p, p => new HashSet<string>(
+                compileGraph.Walk(new[] { p }, reverse: true).Keys, StringComparer.Ordinal), StringComparer.Ordinal);
+            var subjects = production.Where(p => !production.Any(q => q != p &&
+                ancestors[q].Contains(p) && !ancestors[p].Contains(q))).ToList();
+            var known = Unique(subjects.Where(p => modules[p] != null).Select(p => modules[p])).ToList();
+            var unmoduled = subjects.Where(p => modules[p] == null).ToList();
+            var unknown = subjects.Any(p => roles[p] == "uncertain" || roles[p] == "support") ||
+                direct.Any(p => !roles.ContainsKey(p));
+            var distinctGroups = known.Count + unmoduled.Count;
+            var breadth = subjects.Count == 0 ? "uncertain" :
+                known.Count > 1 ? "wide" :
+                unknown ? "uncertain" :
+                distinctGroups > 1 ? "wide" : "dedicated";
             return new JObject
             {
                 ["role"] = "test", ["breadth"] = breadth, ["modules"] = Array(known),
-                ["productionReferences"] = Array(production), ["evidenceIds"] = Array(Unique(declarations[project].Select(Record)))
+                ["subjects"] = Array(subjects), ["productionReferences"] = Array(production),
+                ["evidenceIds"] = Array(Unique(declarations[project].Select(Record)))
             };
         }
 
