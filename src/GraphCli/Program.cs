@@ -11,12 +11,17 @@ namespace GraphCli
 {
     internal static class Program
     {
-        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...] [--strategy <greedy|islands>] [--emit-slnf]
+        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...] [--strategy <greedy|islands>] [--emit-slnf]
+msbuild-graph capture <input.sln|input.csproj> --out <dir> [--host <auto|msbuild|dotnet>] [--from-binlog <file> ...]
+  [--msbuild <path>] [--dotnet <path>] [--configuration <cfg>] [--platform <plat>] [--selection <Config|Platform> ...]
+  [--target <project> ...] [--build-target <name>] [--property <Key=Value> ...] [--msbuild-arg <arg> ...]
+  [--restore [--restore-tool <auto|msbuild|dotnet|nuget>] [--nuget <path>]] [--max-cpu <n>] [--verbosity <q|m|n|d|diag>] [--allow-failed-build]
 msbuild-graph validate --graph <file> --plan <file> [--out <dir> [--emit-slnf]]
 msbuild-graph check-agreed --baseline-graph <file> --baseline-plan <file> --candidate-graph <file>
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
 msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
-msbuild-graph graph <input.sln|input.csproj> --manifest <file> --phase <runtime|format> --max-batch-size <n> [--target <project> ...]
+msbuild-graph graph <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --phase <runtime|format> --max-batch-size <n> [--target <project> ...]
+  plan/graph --capture accept capture build options and --capture-out <dir>. --binlog accepts --capture-out <dir>.
 msbuild-graph probe <project.csproj> [project.csproj ...]
 Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan with review items.";
 
@@ -24,6 +29,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
         {
             Console.OutputEncoding = new UTF8Encoding(false);
             string toolset = null;
+            string temporaryCapture = null;
             try
             {
                 if (args.Length == 1 && (args[0] == "--help" || args[0] == "-h"))
@@ -34,6 +40,17 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                 if (args.Length == 0) throw new ArgumentException(Usage);
                 switch (args[0])
                 {
+                    case "capture":
+                        if (args.Length < 2) throw new ArgumentException(Usage);
+                        var captureEntry = Input(args[1], ".sln", ".csproj");
+                        var captureOptions = Options(args, 2, CaptureRunner.OptionNames.Concat(new[] { "--out", "--from-binlog" }).ToArray());
+                        var written = new CaptureRunner(captureEntry, captureOptions, "--from-binlog").Run(Required(captureOptions, "--out"));
+                        Console.WriteLine("Capture manifest: " + written);
+                        var targetFlags = captureOptions.TryGetValue("--target", out var captureTargets) ?
+                            string.Concat(captureTargets.Select(t => " --target " + CaptureRunner.Quote(t))) : "";
+                        Console.WriteLine($"msbuild-graph plan {CaptureRunner.Quote(captureEntry)} --manifest {CaptureRunner.Quote(written)}" +
+                            $"{targetFlags} --phase runtime --max-batch-size 4 --out plan");
+                        return 0;
                     case "inventory":
                     case "evidence":
                         if (args.Length < 2) throw new ArgumentException(Usage);
@@ -56,7 +73,8 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                     case "graph":
                         if (args.Length < 2) throw new ArgumentException(Usage);
                         var input = Input(args[1], ".sln", ".csproj");
-                        var options = Options(args, 2, "--manifest", "--max-batch-size", "--phase", "--out", "--target", "--strategy", "--emit-slnf");
+                        var options = Options(args, 2, CaptureRunner.OptionNames.Concat(new[] { "--manifest", "--max-batch-size",
+                            "--phase", "--out", "--strategy", "--emit-slnf", "--capture", "--capture-out", "--binlog" }).ToArray());
                         var phase = Required(options, "--phase");
                         if (phase != "runtime" && phase != "format") throw new ArgumentException("Use --phase runtime or format.");
                         if (!int.TryParse(Required(options, "--max-batch-size"), NumberStyles.None, CultureInfo.InvariantCulture, out var cap) || cap < 1)
@@ -76,7 +94,28 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         }
                         if (options.ContainsKey("--target") && !input.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
                             throw new ArgumentException("--target requires a solution input.");
-                        var manifestPath = Path.GetFullPath(Required(options, "--manifest"));
+                        if (new[] { "--manifest", "--capture", "--binlog" }.Count(options.ContainsKey) != 1)
+                            throw new ArgumentException("Specify exactly one of --manifest, --capture, or --binlog.");
+                        string manifestPath;
+                        if (options.ContainsKey("--manifest"))
+                        {
+                            if (options.ContainsKey("--capture-out") || CaptureRunner.OptionNames.Any(key => key != "--target" && options.ContainsKey(key)))
+                                throw new ArgumentException("Capture options require --capture or --binlog.");
+                            manifestPath = Path.GetFullPath(Required(options, "--manifest"));
+                        }
+                        else
+                        {
+                            var runner = new CaptureRunner(input, options, "--binlog");
+                            var explicitCapture = options.TryGetValue("--capture-out", out var capturePath)
+                                ? ReportExport.NewDestination(capturePath.Single()) : null;
+                            if (explicitCapture != null && destination != null &&
+                                (string.Equals(explicitCapture, destination, StringComparison.OrdinalIgnoreCase) ||
+                                 explicitCapture.StartsWith(destination + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+                                throw new ArgumentException("--capture-out must be outside --out. Omit it to write the capture under --out/capture.");
+                            temporaryCapture = explicitCapture == null ? Path.Combine(destination == null ? Path.GetTempPath() :
+                                Path.GetDirectoryName(destination), ".msbuild-graph-capture-" + Guid.NewGuid().ToString("N")) : null;
+                            manifestPath = runner.Run(explicitCapture ?? temporaryCapture);
+                        }
                         var graphInput = CaptureInput.Open(input, manifestPath);
                         toolset = Toolset.Register();
                         var targetIds = Array.Empty<string>();
@@ -95,6 +134,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         if (args[0] == "graph")
                         {
                             Console.WriteLine(snapshot);
+                            if (temporaryCapture != null) Directory.Delete(temporaryCapture, true);
                             return 0;
                         }
                         timer.Restart();
@@ -116,7 +156,8 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             solution = new SolutionFilterExport.Source(graphInput.Root, graphInput.Entry);
                         else if (emitFilters)
                             Console.Error.WriteLine("Solution filters require a solution input. Skipping .slnf export.");
-                        ReportExport.Write(destination, snapshot, proposal.Plan, generatedGraph, proposal.Validation, proposal.Decisions, metadata, solution);
+                        ReportExport.Write(destination, snapshot, proposal.Plan, generatedGraph, proposal.Validation,
+                            proposal.Decisions, metadata, solution, temporaryCapture);
                         PrintSummary(generatedGraph, proposal.Validation, snapshot, destination);
                         return proposal.Validation.ExitCode;
                     case "validate":
@@ -176,6 +217,8 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
             catch (Exception ex)
             {
                 Console.Error.WriteLine((toolset == null ? "" : toolset + Environment.NewLine) + ex.Message);
+                if (temporaryCapture != null && Directory.Exists(temporaryCapture))
+                    Console.Error.WriteLine($"Capture files retained in '{temporaryCapture}'.");
                 return 2;
             }
         }
@@ -201,16 +244,18 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
 
         private static Dictionary<string, List<string>> Options(string[] args, int start, params string[] names)
         {
+            var repeatable = new[] { "--target", "--selection", "--property", "--msbuild-arg", "--from-binlog", "--binlog" };
+            var flags = new[] { "--emit-slnf", "--capture", "--restore", "--allow-failed-build" };
             var values = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             for (int i = start; i < args.Length;)
             {
                 var key = args[i++];
-                if (!names.Contains(key) || key != "--target" && values.ContainsKey(key))
+                if (!names.Contains(key) || !repeatable.Contains(key) && values.ContainsKey(key))
                     throw new ArgumentException($"Unknown or repeated option '{key}'.");
                 if (!values.TryGetValue(key, out var entries))
                     values.Add(key, entries = new List<string>());
-                if (key == "--emit-slnf") continue;
-                if (i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--"))
+                if (flags.Contains(key)) continue;
+                if (i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || key != "--msbuild-arg" && args[i].StartsWith("--", StringComparison.Ordinal))
                     throw new ArgumentException($"Supply a value for {key}.");
                 entries.Add(args[i++]);
             }

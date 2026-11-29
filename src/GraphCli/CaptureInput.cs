@@ -73,6 +73,8 @@ namespace GraphCli
         public string LogPath { get; set; }
         public string Sha256 { get; set; }
         public string[] Targets { get; set; }
+        public string[] ImplicitSelectionProperties { get; set; }
+        public JObject Toolchain { get; set; }
         public SortedDictionary<string, string> GlobalProperties { get; set; }
     }
 }

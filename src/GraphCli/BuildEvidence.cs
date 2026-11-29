@@ -104,7 +104,7 @@ namespace GraphCli
                 {
                     execution.Id = ProjectPaths.Id(input.Root, input.Remap(execution.Path));
                     if (inventory.ById.TryGetValue(execution.Id, out var project))
-                        execution.Evaluation = Match(project, selection.Id, execution);
+                        execution.Evaluation = Match(project, selection, execution);
                 }
                 foreach (var task in build.Tasks.Where(t => t.Name == "Csc" && t.Succeeded))
                     compilations.Add(task.Project);
@@ -173,14 +173,19 @@ namespace GraphCli
                 throw new InvalidDataException($"Binlog entry '{rootProject?.Path}' differs from manifest input '{input.Entry}'.");
             foreach (var pair in selection.GlobalProperties)
             {
-                if (!rootProject.Properties.TryGetValue(pair.Key, out var observed) ||
-                    !PropertyMatches(pair.Key, pair.Value, input.Remap(observed)))
+                var recorded = rootProject.Properties.TryGetValue(pair.Key, out var observed);
+                var implicitSelection = (pair.Key == "Configuration" || pair.Key == "Platform") &&
+                    selection.ImplicitSelectionProperties?.Contains(pair.Key, PathComparer) == true;
+                if (!recorded && implicitSelection && !rootProject.SelectionProperties.TryGetValue(pair.Key, out observed))
+                    continue;
+                if ((!recorded && !implicitSelection) || !PropertyMatches(pair.Key, pair.Value, input.Remap(observed)))
                     throw new InvalidDataException($"Binlog {pair.Key} '{observed}' differs from manifest value '{pair.Value}'.");
             }
             if (selection.Targets?.Length > 0 && !TargetsMatch(selection.Targets, rootProject.Targets))
                 throw new InvalidDataException($"Binlog targets '{rootProject.Targets}' differ from manifest '{string.Join(";", selection.Targets)}'.");
-            var expectedVersion = (string)input.Document["toolchain"]?["version"];
-            var expectedExecutable = (string)input.Document["toolchain"]?["msbuildPath"];
+            var toolchain = selection.Toolchain ?? input.Document["toolchain"];
+            var expectedVersion = (string)toolchain?["version"];
+            var expectedExecutable = (string)toolchain?["msbuildPath"];
             if (expectedExecutable != null && build.Executable != null && !PathComparer.Equals(expectedExecutable, build.Executable))
                 throw new InvalidDataException($"Binlog MSBuild executable '{build.Executable}' differs from manifest '{expectedExecutable}'.");
             if (expectedVersion != null && build.Version != null)
@@ -222,13 +227,23 @@ namespace GraphCli
             return new HashSet<string>(manifest.Select(Resolve), PathComparer).SetEquals(actual.Select(Resolve));
         }
 
-        private Evaluation Match(InventoryProject project, string selection, BuildExecution execution)
+        private Evaluation Match(InventoryProject project, CaptureSelection selection, BuildExecution execution)
         {
-            var matches = project.Evaluations.Where(e => e.Selection == selection && e.Error == null &&
+            bool Matches(KeyValuePair<string, string> property)
+            {
+                if (execution.Properties.TryGetValue(property.Key, out var value))
+                    return PropertyMatches(property.Key, property.Value, input.Remap(value));
+                if (selection.ImplicitSelectionProperties?.Contains(property.Key, PathComparer) != true) return false;
+                if (execution.SelectionProperties.TryGetValue(property.Key, out value))
+                    return PropertyMatches(property.Key, property.Value, value);
+                var fallback = PathComparer.Equals(property.Key, "Configuration") ? selection.Configuration : selection.Platform;
+                return PropertyMatches(property.Key, property.Value, fallback);
+            }
+            var matches = project.Evaluations.Where(e => e.Selection == selection.Id && e.Error == null &&
                 e.GlobalProperties.Where(p => !p.Key.StartsWith("Solution", StringComparison.OrdinalIgnoreCase) &&
                     !PathComparer.Equals(p.Key, "CurrentSolutionConfigurationContents") &&
                     !PathComparer.Equals(p.Key, "BuildingSolutionFile"))
-                .All(p => execution.Properties.TryGetValue(p.Key, out var value) && PropertyMatches(p.Key, p.Value, input.Remap(value)))).ToList();
+                .All(Matches)).ToList();
             var exact = matches.Where(e => !execution.Properties.TryGetValue("TargetFramework", out var framework) ||
                 !string.IsNullOrEmpty(framework) && PathComparer.Equals(framework, e.Framework)).ToList();
             // An explicit framework invocation can also match a project's default framework.

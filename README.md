@@ -7,8 +7,8 @@ This Windows x64 command-line tool plans modernisation work from MSBuild evidenc
 Install a .NET SDK and Visual Studio 2022 17.14 or newer, or the corresponding Build Tools. Include MSBuild, the Web development build tools (the ASP.NET and web development workload in Visual Studio), and the .NET Framework 4.8 targeting pack for building classic applications. NuGet can supply the CLI compiler's reference assemblies. Use an SDK compatible with the selected full-framework MSBuild for SDK-style *evaluation*. See [Microsoft's SDK compatibility table](https://learn.microsoft.com/en-us/dotnet/core/porting/versioning-sdk-msbuild-vs).
 
 ```powershell
-dotnet restore tests/GraphCli.Tests/GraphCli.Tests.csproj
-dotnet test tests/GraphCli.Tests/GraphCli.Tests.csproj -c Release --no-restore
+dotnet restore
+dotnet test -c Release --no-restore
 $cli = ".\src\GraphCli\bin\Release\net48\msbuild-graph.exe"
 & $cli --help
 & $cli probe tests/host/Web/Common.csproj tests/host/Sdk/Common.csproj
@@ -56,6 +56,21 @@ The JSON records per-selection membership, mappings, evaluated instances, source
 The evidence command reads MSBuild Structured Logger records, validates available capture metadata and reports coverage by evaluated project instance. A successful compilation establishes observed coverage. A clean-only or incremental capture can therefore leave expected coverage gaps. The JSON retains diagnostics for missing, failed and mismatched captures.
 
 Resolver observations retain the direct or transitive output parameter, task context, resolved path and original reference metadata. Binary ownership requires a current compiler output and any observed copy chain. The capture recipe uses English MSBuild task messages for actual copy operations. Captures in other locales can leave copy ownership unresolved. The source check compares tracked input files and root build settings against a recorded Git revision when available.
+
+## Capture a build or import a binlog
+
+`capture` writes a schema-v1 manifest, binlogs, and per-step exit codes, elapsed time, and sampled parent-process memory into a new directory. By default it rebuilds with the Release configuration. Auto host selection uses the .NET SDK for SDK-style projects and Visual Studio MSBuild for classic projects. Use `--dotnet <path>` or `--msbuild <path>` to select a specific binary.
+
+~~~powershell
+& $cli capture App.sln --host dotnet --restore --out artifacts/capture
+& $cli plan App.sln --manifest artifacts/capture/capture.json --phase runtime --max-batch-size 4 --out artifacts/plan
+& $cli capture Commerce.sln --host msbuild --target Billing --out artifacts/billing-capture
+& $cli plan App.sln --capture --host dotnet --restore --phase runtime --max-batch-size 4 --out artifacts/one-shot
+& $cli plan App.sln --binlog ci-build.binlog --phase runtime --max-batch-size 4 --out artifacts/imported-plan
+& $cli capture App.sln --from-binlog ci-build.binlog --out artifacts/imported-capture
+~~~
+
+Repeat `--selection "Debug|Any CPU"` and `--selection "Release|Any CPU"` to capture both configurations. Use `--target` to select solution projects and `--property Key=Value` for global build properties. With targeted restores the CLI restores the requested projects directly. Use `--restore-tool` to select MSBuild, .NET, or NuGet explicitly. Use `--allow-failed-build` to write a manifest for a failed build with a usable binlog. One-shot plans save their capture in `<out>/capture` by default, and `--capture-out` saves it separately. Binlog import copies the log and reads the invocation from it without starting a build.
 
 ## Export a scheduling graph
 

@@ -131,10 +131,11 @@ namespace GraphCli.Tests
             }.ToString());
         }
 
-        internal static void WriteTargetedSolution(string root)
+        internal static void WriteTargetedSolution(string root, string framework = "net48", bool includeBroken = true)
         {
             string GuidFor(int project) => $"{{21A457AB-2ACC-4426-8401-000000000{project:000}}}";
-            var projects = new[] { "Shared", "AppA", "AppB", "Outside", "Broken" };
+            var projects = includeBroken ? new[] { "Shared", "AppA", "AppB", "Outside", "Broken" } :
+                new[] { "Shared", "AppA", "AppB", "Outside" };
             var solution = new StringBuilder("Microsoft Visual Studio Solution File, Format Version 12.00\r\n");
             for (var i = 0; i < projects.Length; i++)
             {
@@ -151,7 +152,7 @@ namespace GraphCli.Tests
                 var items = reference == null ? "" : $@"<ItemGroup><ProjectReference Include=""..\{reference}\{reference}.csproj"" /></ItemGroup>";
                 var fail = name == "Broken" ? @"<Target Name=""ExpectedFailure"" BeforeTargets=""CoreCompile""><Error Text=""Unrelated fixture failure"" /></Target>" : "";
                 File.WriteAllText(Path.Combine(directory, $"{name}.{extension}"), $@"<Project Sdk=""Microsoft.NET.Sdk"">
-  <PropertyGroup><TargetFramework>net48</TargetFramework></PropertyGroup>
+  <PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup>
   {items}{fail}
 </Project>");
                 if (extension == "csproj") File.WriteAllText(Path.Combine(directory, "Marker.cs"), $"public class {name}Marker {{ }}");

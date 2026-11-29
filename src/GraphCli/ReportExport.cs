@@ -46,7 +46,8 @@ namespace GraphCli
         }
 
         public static void Write(string destination, JObject snapshot, JObject plan, PlanGraph graph, PlanValidation validation,
-            IReadOnlyDictionary<string, BatchDecision> decisions, JObject metadata, SolutionFilterExport.Source solution = null)
+            IReadOnlyDictionary<string, BatchDecision> decisions, JObject metadata, SolutionFilterExport.Source solution = null,
+            string captureDirectory = null)
         {
             var timer = Stopwatch.StartNew();
             var exporter = new ReportExport(snapshot, plan, graph, validation, decisions);
@@ -67,7 +68,14 @@ namespace GraphCli
                     metadata["reportingSeconds"] = timer.Elapsed.TotalSeconds;
                     Save(staging, "run-metadata.json", metadata.ToString() + "\n");
                 }
-                Directory.Move(staging, destination);
+                var stagedCapture = Path.Combine(staging, "capture");
+                if (captureDirectory != null) Directory.Move(captureDirectory, stagedCapture);
+                try { Directory.Move(staging, destination); }
+                catch
+                {
+                    if (captureDirectory != null) Directory.Move(stagedCapture, captureDirectory);
+                    throw;
+                }
             }
             finally
             {
