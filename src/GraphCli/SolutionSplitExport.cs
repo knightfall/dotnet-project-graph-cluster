@@ -69,9 +69,9 @@ namespace GraphCli
         public static IReadOnlyList<SplitSolutionFile> Write(string staging, string destination, SolutionFilterExport.Source source,
             SolutionSplitOptions options, JObject snapshot, PlanGraph graph, PlanValidation plan)
         {
-            var original = new OriginalSolution(source);
-            var invocations = SolutionFilterExport.BuildInvocations(snapshot, graph);
             var rows = ((JArray)snapshot["projects"]).ToDictionary(p => (string)p["id"], StringComparer.Ordinal);
+            var original = new OriginalSolution(source, snapshot["contexts"] as JArray ?? new JArray(), rows);
+            var invocations = SolutionFilterExport.BuildInvocations(snapshot, graph);
             var groups = Groups(options, plan).ToArray();
             var exports = new List<SplitSolutionFile>();
             var warned = new HashSet<(string Kind, string Id)>();
@@ -227,10 +227,13 @@ namespace GraphCli
                     var cfg = project.Project.Original;
                     ProjectConfigurationInSolution mapping = null;
                     if (cfg != null) cfg.ProjectConfigurations.TryGetValue(selection, out mapping);
+                    (string Configuration, string Platform) added = cfg == null
+                        ? original.AddedConfiguration(project.Project.Id, buildType, platform) : default;
                     XElement Rule(string name, string value) => new XElement(name, new XAttribute("Solution", selection), new XAttribute("Project", value));
-                    if (mapping != null && mapping.ConfigurationName != buildType)
-                        element.Add(Rule("BuildType", mapping.ConfigurationName));
-                    var mappedPlatform = mapping?.PlatformName ?? (cfg == null ? "Any CPU" : platform);
+                    var mappedConfiguration = mapping?.ConfigurationName ?? added.Configuration;
+                    if (mappedConfiguration != null && mappedConfiguration != buildType)
+                        element.Add(Rule("BuildType", mappedConfiguration));
+                    var mappedPlatform = mapping?.PlatformName ?? added.Platform ?? platform;
                     if (mappedPlatform.Replace(" ", "") != platform.Replace(" ", ""))
                         element.Add(Rule("Platform", mappedPlatform));
                     if (!available || cfg != null && mapping?.IncludeInBuild != true) element.Add(Rule("Build", "false"));
@@ -248,11 +251,20 @@ namespace GraphCli
             private readonly Dictionary<string, ProjectInSolution> byId = new Dictionary<string, ProjectInSolution>(StringComparer.Ordinal);
             private readonly Dictionary<string, string> types = new Dictionary<string, string>(GuidComparer);
             private readonly ILookup<string, string> mappings;
+            private readonly JArray captureSelections;
+            private readonly Dictionary<string, JToken[]> projectContexts;
             public readonly (string ConfigurationName, string PlatformName, string FullName)[] Configurations;
             private readonly Dictionary<string, SourceProject> records = new Dictionary<string, SourceProject>(StringComparer.Ordinal);
 
-            public OriginalSolution(SolutionFilterExport.Source source)
+            public OriginalSolution(SolutionFilterExport.Source source, JArray contexts, IReadOnlyDictionary<string, JToken> projects)
             {
+                captureSelections = source.CaptureSelections;
+                var byContextId = contexts.ToDictionary(context => (string)context["id"], StringComparer.Ordinal);
+                projectContexts = projects.ToDictionary(project => project.Key, project =>
+                    (project.Value["contexts"] as JArray ?? new JArray()).Values<string>().Where(byContextId.ContainsKey)
+                    .Select(id => byContextId[id]).Where(context => (bool?)context["outer"] != true &&
+                        !string.IsNullOrWhiteSpace((string)context["configuration"]) &&
+                        !string.IsNullOrWhiteSpace((string)context["platform"])).ToArray(), StringComparer.Ordinal);
                 var lines = Array.Empty<string>();
                 if (source.Entry.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
                 {
@@ -317,8 +329,28 @@ namespace GraphCli
             public IEnumerable<string> ProjectConfigurations(SourceProject project)
             {
                 if (project.Original != null) return mappings[project.Guid];
-                return Configurations.SelectMany(configuration => new[] { $"{project.Guid}.{configuration.FullName}.ActiveCfg = {configuration.ConfigurationName}|Any CPU",
-                    $"{project.Guid}.{configuration.FullName}.Build.0 = {configuration.ConfigurationName}|Any CPU" });
+                return Configurations.SelectMany(configuration =>
+                {
+                    var (name, platform) = AddedConfiguration(project.Id, configuration.ConfigurationName, configuration.PlatformName);
+                    var prefix = $"{project.Guid}.{configuration.FullName}";
+                    return new[] { $"{prefix}.ActiveCfg = {name}|{platform}", $"{prefix}.Build.0 = {name}|{platform}" };
+                });
+            }
+
+            public (string Configuration, string Platform) AddedConfiguration(string project, string configuration, string platform)
+            {
+                bool SamePlatform(string a, string b) => StringComparer.OrdinalIgnoreCase.Equals(a?.Replace(" ", ""), b?.Replace(" ", ""));
+                var selections = new HashSet<string>(captureSelections.Where(selection =>
+                    StringComparer.OrdinalIgnoreCase.Equals((string)selection["configuration"], configuration) &&
+                    SamePlatform((string)selection["platform"], platform)).Select(selection => (string)selection["id"]), StringComparer.Ordinal);
+                var context = projectContexts[project]
+                    .OrderByDescending(candidate => selections.Contains((string)candidate["selection"]))
+                    .ThenByDescending(candidate => StringComparer.OrdinalIgnoreCase.Equals((string)candidate["configuration"], configuration))
+                    .ThenByDescending(candidate => SamePlatform((string)candidate["platform"], platform))
+                    .ThenBy(candidate => (string)candidate["selection"], StringComparer.Ordinal)
+                    .ThenBy(candidate => (string)candidate["id"], StringComparer.Ordinal).FirstOrDefault();
+                var mappedPlatform = (string)context?["platform"] ?? "Any CPU";
+                return ((string)context?["configuration"] ?? configuration, SamePlatform(mappedPlatform, "Any CPU") ? "Any CPU" : mappedPlatform);
             }
 
             public bool Deploys(string projectGuid, string selection) => mappings[projectGuid].Any(line =>

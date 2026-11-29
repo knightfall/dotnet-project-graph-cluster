@@ -129,6 +129,39 @@ namespace GraphCli.Tests
             foreach (var file in Directory.GetFiles(Path.Combine(root, "validated", "slnx"), "*.slnx")) XDocument.Load(file);
         }
 
+        [TestMethod]
+        public void AddedProjectMappingsUseCapturedConfigurationAndPlatform()
+        {
+            const string id = "only.csproj";
+            File.WriteAllText(Path.Combine(root, "Only.csproj"), "<Project />");
+            var project = ReportExportTests.Project(id);
+            project["contexts"] = new JArray("actual");
+            var snapshot = FrontierGreedyTests.Snapshot(4, new[] { project }, Array.Empty<JObject>());
+            snapshot["scope"]["mode"] = "project";
+            snapshot["scope"]["entryPoint"] = id;
+            snapshot["contexts"] = new JArray(new JObject
+            {
+                ["id"] = "actual", ["selection"] = "release", ["configuration"] = "Release",
+                ["platform"] = "x64", ["outer"] = false
+            });
+            snapshot["fingerprint"] = Contracts.Fingerprint(snapshot);
+            File.WriteAllText(Path.Combine(root, "graph.json"), snapshot.ToString());
+            File.WriteAllText(Path.Combine(root, "plan.json"),
+                ReportExportTests.Plan(snapshot, ReportExportTests.Batch("B001", id)).ToString());
+            Run(0, "validate --graph graph.json --plan plan.json --out split --emit-sln --emit-slnx");
+            var classicFile = Path.Combine(root, "split", "sln", "B001.sln");
+            RegisterParser();
+            ParseClassic(classicFile);
+            var classic = File.ReadAllText(classicFile);
+            StringAssert.Contains(classic, "Debug|Any CPU.ActiveCfg = Release|x64");
+            StringAssert.Contains(classic, "Release|Any CPU.Build.0 = Release|x64");
+            var xml = XDocument.Load(Path.Combine(root, "split", "slnx", "B001.slnx"));
+            Assert.IsTrue(xml.Descendants("BuildType").Any(rule => (string)rule.Attribute("Solution") == "Debug|Any CPU" &&
+                (string)rule.Attribute("Project") == "Release"));
+            Assert.IsTrue(xml.Descendants("Platform").Any(rule => (string)rule.Attribute("Solution") == "Release|Any CPU" &&
+                (string)rule.Attribute("Project") == "x64"));
+        }
+
         private static void RegisterParser()
         {
             var msbuild = Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH");
