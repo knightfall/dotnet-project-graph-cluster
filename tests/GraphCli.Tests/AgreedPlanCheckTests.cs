@@ -1,0 +1,141 @@
+using System;
+using System.IO;
+using System.Linq;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Newtonsoft.Json.Linq;
+
+namespace GraphCli.Tests
+{
+    [TestClass]
+    public class AgreedPlanCheckTests
+    {
+        [TestMethod]
+        public void ExistingMemberOrderAndTransitiveBatchClosureSatisfyNewConstraints()
+        {
+            var source = Graph();
+            var candidate = Copy(source);
+            Add(candidate,"a","b");
+            Add(candidate,"a","d");
+            var result = Compare(source,candidate);
+            Assert.AreEqual(0,result.ExitCode);
+            Assert.AreEqual(2,result.CompatibleChanges.Count);
+            Assert.IsTrue(result.CompatibleChanges.Any(m => m.Contains("billing-core") && m.Contains("member order")));
+            Assert.IsTrue(result.CompatibleChanges.Any(m => m.Contains("late") && m.Contains("prerequisite closure")));
+        }
+
+        [TestMethod]
+        public void NewLaterRequirementViolatesAgreedBatchesEvenWhenFreshClusteringCanPass()
+        {
+            var source = Graph();
+            var candidate = Copy(source);
+            Add(candidate,"d","b");
+            var result = Compare(source,candidate);
+            Assert.AreEqual(3,result.ExitCode);
+            StringAssert.Contains(result.Violations.Single(),"'late' → 'billing-core'");
+            var regenerated = FrontierGreedy.Generate(candidate,PlanGraph.Read(candidate));
+            Assert.AreEqual(0,regenerated.Validation.ExitCode);
+
+            candidate = Copy(source);
+            Add(candidate,"b","a");
+            result = Compare(source,candidate);
+            Assert.AreEqual(3,result.ExitCode);
+            StringAssert.Contains(result.Violations.Single(),"follows its consumer inside the batch");
+        }
+
+        [TestMethod]
+        public void NewParallelDependencyRequestsReview()
+        {
+            var source = Graph();
+            var candidate = Copy(source);
+            Add(candidate,"z","a");
+            var result = Compare(source,candidate);
+            Assert.AreEqual(4,result.ExitCode);
+            StringAssert.Contains(result.Review.Single(),"'independent' → 'billing-core'");
+            StringAssert.Contains(result.Review.Single(),"removes agreed parallelism");
+        }
+
+        [TestMethod]
+        public void LostCoverageAndNewProjectsRequireReview()
+        {
+            var source = Graph();
+            var candidate = Copy(source);
+            ((JArray)candidate["coverage"])[0].Remove();
+            ((JArray)candidate["projects"]).Add(new JObject { ["id"] = "new-project" });
+            ((JArray)candidate["scope"]["projects"]).Add("new-project");
+            Seal(candidate);
+            var result = Compare(source,candidate);
+            Assert.AreEqual(4,result.ExitCode);
+            Assert.IsTrue(result.Review.Any(r => r.Contains("'a' lost capture coverage for release")));
+            Assert.IsTrue(result.Review.Any(r => r.Contains("new-project")));
+        }
+
+        [TestMethod]
+        public void RepeatedIdenticalChecksKeepTheApprovedBaselineBytes()
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"agreed-check-" + Guid.NewGuid()));
+            try
+            {
+                var source = Graph();
+                var plan = Baseline(source);
+                var graphPath = Path.Combine(root.FullName,"baseline-graph.json");
+                var planPath = Path.Combine(root.FullName,"baseline-plan.json");
+                var candidatePath = Path.Combine(root.FullName,"candidate.json");
+                File.WriteAllText(graphPath,source.ToString());
+                File.WriteAllText(planPath,plan.ToString());
+                File.WriteAllText(candidatePath,source.ToString());
+                var args = $"check-agreed --baseline-graph \"{graphPath}\" --baseline-plan \"{planPath}\" --candidate-graph \"{candidatePath}\"";
+                var result = CommandTests.Run(0,args);
+                StringAssert.Contains(result,"accepted schedule and coverage are unchanged");
+                Assert.AreEqual(result,CommandTests.Run(0,args));
+                Assert.AreEqual(plan.ToString(),File.ReadAllText(planPath));
+                Assert.AreEqual(source.ToString(),File.ReadAllText(graphPath));
+
+                var candidate = Copy(source);
+                Add(candidate,"d","b");
+                File.WriteAllText(candidatePath,candidate.ToString());
+                StringAssert.Contains(CommandTests.Run(3,args),"'late' → 'billing-core'");
+                StringAssert.Contains(CommandTests.Run(3,$"validate --graph \"{candidatePath}\" --plan \"{planPath}\""),
+                    "different graph fingerprint");
+                Assert.AreEqual(plan.ToString(),File.ReadAllText(planPath));
+            }
+            finally { root.Delete(true); }
+        }
+
+        private static AgreementResult Compare(JObject original, JObject candidate)
+        {
+            var baseline = PlanGraph.Read(original);
+            return AgreedPlanCheck.Compare(original,baseline,PlanValidator.Validate(baseline,Baseline(original)),
+                candidate,PlanGraph.Read(candidate));
+        }
+
+        private static JObject Graph()
+        {
+            var names = new[] { "a","b","c","d","z" };
+            var graph = FrontierGreedyTests.Snapshot(4,names.Select(id => new JObject { ["id"] = id }),
+                new[] { Edge("a","c"), Edge("c","d") });
+            graph["coverage"] = new JArray(names.Select(id =>
+                new JObject { ["project"] = id, ["selection"] = "release", ["status"] = "observed" }));
+            Seal(graph);
+            return graph;
+        }
+
+        private static JObject Baseline(JObject graph) => new JObject
+        {
+            ["kind"] = "plan", ["schemaVersion"] = 1, ["graphFingerprint"] = graph["fingerprint"].DeepClone(),
+            ["batches"] = new JArray(Batch("late","d"), Batch("middle","c"), Batch("billing-core","a","b"), Batch("independent","z")),
+            ["review"] = new JArray()
+        };
+
+        private static JObject Batch(string id, params string[] members) =>
+            new JObject { ["id"] = id, ["members"] = new JArray(members) };
+        private static JObject Edge(string from, string to) =>
+            new JObject { ["prerequisite"] = from, ["consumer"] = to, ["hard"] = true };
+        private static JObject Copy(JObject graph) => (JObject)graph.DeepClone();
+        private static void Seal(JObject graph) => graph["fingerprint"] = Contracts.Fingerprint(graph);
+        private static void Add(JObject graph, string from, string to)
+        {
+            ((JArray)graph["edges"]).Add(Edge(from,to));
+            Seal(graph);
+        }
+    }
+}
