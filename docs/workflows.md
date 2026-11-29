@@ -222,7 +222,7 @@ Or use the helper script from this repository (which automatically validates the
 
 ```powershell
 ./scripts/CheckAgreedPlan.ps1 `
-  -Cli project-graph `
+  -Cli (Get-Command project-graph).Source `
   -BaselineGraph baseline/graph.json `
   -BaselinePlan baseline/plan.json `
   -CandidateEntry App.sln `
