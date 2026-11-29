@@ -15,11 +15,13 @@ namespace GraphCli
         internal sealed class Source
         {
             public readonly string Root, Entry;
+            public readonly JArray CaptureSelections;
 
-            public Source(string root, string entry)
+            public Source(string root, string entry, JArray captureSelections = null)
             {
                 Root = root;
                 Entry = entry;
+                CaptureSelections = captureSelections ?? new JArray();
             }
         }
 
@@ -48,18 +50,20 @@ namespace GraphCli
             }
 
             var metadataPath = Path.Combine(Path.GetDirectoryName(graphFile), "run-metadata.json");
+            JArray captureSelections = null;
             if (File.Exists(metadataPath))
             {
                 var metadata = JObject.Parse(File.ReadAllText(metadataPath));
+                captureSelections = metadata["manifest"]?["captures"] as JArray ?? metadata["captureSelections"] as JArray;
                 var root = PlanGraph.Value(metadata["inputRoot"]) ?? PlanGraph.Value(metadata["manifest"]?["repositoryRoot"]);
                 if (root != null && Path.IsPathRooted(root))
                 {
                     var originalEntry = PlanGraph.Value(metadata["inputEntry"]);
                     if (originalEntry != null && Path.IsPathRooted(originalEntry) && File.Exists(originalEntry) &&
                         ProjectPaths.Id(root, originalEntry) == entryPoint)
-                        return new Source(root, originalEntry);
+                        return new Source(root, originalEntry, captureSelections);
                     var entry = FindEntry(root);
-                    if (entry != null) return new Source(root, entry);
+                    if (entry != null) return new Source(root, entry, captureSelections);
                 }
             }
 
@@ -67,7 +71,7 @@ namespace GraphCli
                 for (var root = new DirectoryInfo(directory); root != null; root = root.Parent)
                 {
                     var entry = FindEntry(root.FullName);
-                    if (entry != null) return new Source(root.FullName, entry);
+                    if (entry != null) return new Source(root.FullName, entry, captureSelections);
                 }
             throw new FileNotFoundException($"Cannot locate the graph input '{entryPoint}'. Keep run-metadata.json beside graph.json or run from the input checkout.");
         }
