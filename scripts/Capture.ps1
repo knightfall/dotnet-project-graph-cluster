@@ -5,10 +5,16 @@ param(
     [Parameter(Mandatory)][string] $Checkout,
     [Parameter(Mandatory)][string] $Out,
     [string] $ReferenceAssembliesRoot,
-    [string] $VisualStudioRoot = $env:GRAPH_VS_INSTANCE
+    [string] $VisualStudioRoot = $env:GRAPH_VS_INSTANCE,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string] $ExpectedOrchardRevision = '5953441c0b9ed91db83c7cd824aa13016f3c7940'
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Checkout).Path
+$revision = git -C $root rev-parse HEAD
+if ($LASTEXITCODE) { throw "Cannot identify source revision at $root" }
+if ($Corpus -eq 'Orchard' -and $revision -ne $ExpectedOrchardRevision) {
+    throw "Unexpected Orchard revision $revision. Expected $ExpectedOrchardRevision."
+}
 $outDir = [IO.Path]::GetFullPath($Out)
 if (Test-Path -LiteralPath $outDir) { throw "Use a new capture directory: $outDir" }
 [void](New-Item -ItemType Directory -Path $outDir)
@@ -47,8 +53,6 @@ function Invoke-Step([string] $Label, [string] $Exe, [string[]] $Arguments) {
     } finally { $process.Dispose() }
 }
 
-$revision = git -C $root rev-parse HEAD
-if ($LASTEXITCODE) { throw "Cannot identify source revision at $root" }
 $extra = @()
 if ($ReferenceAssembliesRoot) {
     $ReferenceAssembliesRoot = (Resolve-Path -LiteralPath $ReferenceAssembliesRoot).Path
@@ -73,7 +77,6 @@ function Manifest([string] $File, [object[]] $Captures) {
 }
 
 if ($Corpus -eq 'Orchard') {
-    if ($revision -ne '5953441c0b9ed91db83c7cd824aa13016f3c7940') { throw "Unexpected Orchard revision $revision" }
     $sln='src/Orchard.sln'
     Invoke-Step 'restore' (Join-Path $root 'lib/nuget/nuget.exe') @('restore',$sln,'-Source','https://api.nuget.org/v3/index.json','-NonInteractive','-Verbosity','quiet')
     Manifest 'solution.json' @((Capture 'orchard-release' $sln 'Release' 'Any CPU' 'Rebuild'))

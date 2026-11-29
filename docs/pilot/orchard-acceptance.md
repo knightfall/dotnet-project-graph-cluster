@@ -1,6 +1,6 @@
 # Orchard Release pilot
 
-The Windows CLI scheduled all 88 in-scope C# projects exactly once in both whole-solution runs. Local validation returned 0 for all four scopes and capacities. The cap-four repeat matched every graph, plan, Markdown and CSV file byte-for-byte. The maintainer and Neon accepted the first three batch boundaries. The Orchard.Profile migration has a staging check before merge. CI baseline approval remains open.
+The Windows CLI scheduled all 88 in-scope C# projects exactly once in both whole-solution runs. Local validation returned 0 for all four scopes and capacities. The cap-four repeat matched every graph, plan, Markdown and CSV file byte-for-byte. The maintainer and Neon accepted the first three batch boundaries. The Orchard.Profile migration has a staging check before merge. The owner approved the cap-four pair with B022 split. [Approved CI baseline](../../baseline/orchard/README.md)
 
 The pilot used tool source commit `1942185b9ad8a4f3d0784d2176f482bf8941bbf5` (CLI assembly version `1.0.0.0`) and Orchard commit `5953441c0b9ed91db83c7cd824aa13016f3c7940`. The exact restore and build recipe, VS components, .NET Framework 4.8 reference assemblies and binlog digests are in the [capture record](capture.md). Binlogs and generated reports live under the local artifact directories.
 
@@ -125,12 +125,12 @@ $work = (Resolve-Path $out).Path
 
 ## Candidate baseline files
 
-After recording the batch judgements, approve an exact graph and plan pair for the agreed-plan check. If the review requests membership changes, validate the edited plan against its matching graph and record its new file digest. The two generated whole-solution pairs currently have these SHA-256 file digests.
+The approved pair is the cap-four B022 split. The original whole-solution pairs and the edited pair have these SHA-256 file digests.
 
 | Pair | `graph.json` | `plan.json` |
 | --- | --- | --- |
 | `cap4` | `500c4f2937ca0e87f1d669f79666318e03ff0fae48723fe101b37e3c4e4f7af5` | `07bef335c2e3b5e37abb835f06278dcc2ea1556dd6064cff507aec0d01a68aa2` |
 | `cap2` | `920f5ab7dfb1557f6253c236dbd0fc3531ac23c73351500c622c444fd37ba5bb` | `f5e1bc96be9a89a057d1cbcd3131c3c2ab63be03ec054e60d8a68943d6d92248` |
-| Proposed cap-four B022 split | `500c4f2937ca0e87f1d669f79666318e03ff0fae48723fe101b37e3c4e4f7af5` | `a2d50d14ae519b7aa6b01b174e976aae2e3413916b5c1657fd6360caf0db1c9a` |
+| Approved cap-four B022 split | `500c4f2937ca0e87f1d669f79666318e03ff0fae48723fe101b37e3c4e4f7af5` | `a2d50d14ae519b7aa6b01b174e976aae2e3413916b5c1657fd6360caf0db1c9a` |
 
-The proposed split keeps Orchard.Media in B022 and assigns Orchard.MediaPicker and Orchard.Rules to `orchard-media-picker` and `orchard-rules`. Keep every other batch ID and member as generated in `cap4/plan.json`. Validate the edited plan against `cap4/graph.json` and export with `--out cap4-split-b022`. The exported plan validated with exit 0 and covers 88 projects in 88 singleton batches. All eight added-wait rows from the original cap-four plan disappeared.
+The approved split keeps Orchard.Media in B022 and assigns Orchard.MediaPicker and Orchard.Rules to `orchard-media-picker` and `orchard-rules`. Keep every other batch ID and member as generated in `cap4/plan.json`. Validate the edited plan against `cap4/graph.json` and export with `--out cap4-split-b022`. The exported plan validated with exit 0 and covers 88 projects in 88 singleton batches. All eight added-wait rows from the original cap-four plan disappeared.

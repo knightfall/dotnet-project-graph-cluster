@@ -92,3 +92,5 @@ After an owner accepts a graph and plan pair, keep both files under version cont
 ```
 
 The check preserves the accepted internal order, batch IDs and prerequisite closure while comparing fresh constraints and coverage. Exit 0 indicates compatibility. Exit 3 indicates reversed member order, a dependency on a later accepted batch or a batch cycle formed by new constraints. Exit 4 requests review for lost coverage, a changed project identity, new blockers, new phase risks or a prerequisite that removes agreed parallelism. An intentional baseline update must validate its graph and plan together and go through owner review.
+
+The [approved Orchard baseline](baseline/orchard/README.md) records the exact pair, the candidate capture command and how the gate handles each exit code.

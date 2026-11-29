@@ -1,0 +1,536 @@
+{
+  "kind": "plan",
+  "schemaVersion": 1,
+  "graphFingerprint": "sha256:d3e3deff777465d873d89c9f56b20942eef70d02c2016caf1668792dbc527153",
+  "batches": [
+    {
+      "id": "B001",
+      "members": [
+        "src/libraries/nhibernate/nhibernate.linq/nhibernate.linq.csproj"
+      ]
+    },
+    {
+      "id": "B002",
+      "members": [
+        "src/tools/orchard/orchard.csproj"
+      ]
+    },
+    {
+      "id": "B003",
+      "members": [
+        "src/orchard.profile/orchard.profile.csproj"
+      ]
+    },
+    {
+      "id": "B004",
+      "members": [
+        "src/orchard.warmupstarter/orchard.warmupstarter.csproj"
+      ]
+    },
+    {
+      "id": "B005",
+      "members": [
+        "src/tools/msbuild.orchard.tasks/msbuild.orchard.tasks.csproj"
+      ]
+    },
+    {
+      "id": "B006",
+      "members": [
+        "src/orchard/orchard.framework.csproj"
+      ]
+    },
+    {
+      "id": "B007",
+      "members": [
+        "src/tools/orchard.tests/orchard.tests.csproj"
+      ]
+    },
+    {
+      "id": "B008",
+      "members": [
+        "src/orchard.web/core/orchard.core.csproj"
+      ]
+    },
+    {
+      "id": "B009",
+      "members": [
+        "src/orchard.web/modules/orchard.modules/orchard.modules.csproj"
+      ]
+    },
+    {
+      "id": "B010",
+      "members": [
+        "src/orchard.web/modules/orchard.scripting/orchard.scripting.csproj"
+      ]
+    },
+    {
+      "id": "B011",
+      "members": [
+        "src/orchard.web/modules/lucene/lucene.csproj"
+      ]
+    },
+    {
+      "id": "B012",
+      "members": [
+        "src/orchard.web/modules/orchard.caching/orchard.caching.csproj"
+      ]
+    },
+    {
+      "id": "B013",
+      "members": [
+        "src/orchard.web/modules/orchard.azure/orchard.azure.csproj"
+      ]
+    },
+    {
+      "id": "B014",
+      "members": [
+        "src/orchard.web/modules/orchard.multitenancy/orchard.multitenancy.csproj"
+      ]
+    },
+    {
+      "id": "B015",
+      "members": [
+        "src/orchard.web/modules/tinymce/tinymce.csproj"
+      ]
+    },
+    {
+      "id": "B016",
+      "members": [
+        "src/orchard.web/modules/orchard.tokens/orchard.tokens.csproj"
+      ]
+    },
+    {
+      "id": "B017",
+      "members": [
+        "src/orchard.web/modules/orchard.packaging/orchard.packaging.csproj"
+      ]
+    },
+    {
+      "id": "B018",
+      "members": [
+        "src/orchard.web/modules/orchard.forms/orchard.forms.csproj"
+      ]
+    },
+    {
+      "id": "B019",
+      "members": [
+        "src/orchard.web/modules/orchard.alias/orchard.alias.csproj"
+      ]
+    },
+    {
+      "id": "B020",
+      "members": [
+        "src/orchard.web/modules/orchard.conditions/orchard.conditions.csproj"
+      ]
+    },
+    {
+      "id": "B021",
+      "members": [
+        "src/orchard.tests/orchard.framework.tests.csproj"
+      ]
+    },
+    {
+      "id": "B022",
+      "members": [
+        "src/orchard.web/modules/orchard.media/orchard.media.csproj"
+      ]
+    },
+    {
+      "id": "orchard-media-picker",
+      "members": [
+        "src/orchard.web/modules/orchard.mediapicker/orchard.mediapicker.csproj"
+      ]
+    },
+    {
+      "id": "orchard-rules",
+      "members": [
+        "src/orchard.web/modules/orchard.rules/orchard.rules.csproj"
+      ]
+    },
+    {
+      "id": "B023",
+      "members": [
+        "src/orchard.web/modules/orchard.codegeneration/orchard.codegeneration.csproj"
+      ]
+    },
+    {
+      "id": "B024",
+      "members": [
+        "src/orchard.web/modules/orchard.indexing/orchard.indexing.csproj"
+      ]
+    },
+    {
+      "id": "B025",
+      "members": [
+        "src/orchard.web/modules/orchard.scripting.dlr/orchard.scripting.dlr.csproj"
+      ]
+    },
+    {
+      "id": "B026",
+      "members": [
+        "src/orchard.web/modules/orchard.warmup/orchard.warmup.csproj"
+      ]
+    },
+    {
+      "id": "B027",
+      "members": [
+        "src/orchard.web/modules/orchard.messagebus/orchard.messagebus.csproj"
+      ]
+    },
+    {
+      "id": "B028",
+      "members": [
+        "src/orchard.web/modules/orchard.archivelater/orchard.archivelater.csproj"
+      ]
+    },
+    {
+      "id": "B029",
+      "members": [
+        "src/orchard.web/modules/orchard.contentpreview/orchard.contentpreview.csproj"
+      ]
+    },
+    {
+      "id": "B030",
+      "members": [
+        "src/orchard.web/modules/orchard.lists/orchard.lists.csproj"
+      ]
+    },
+    {
+      "id": "B031",
+      "members": [
+        "src/orchard.web/modules/orchard.migrations/orchard.migrations.csproj"
+      ]
+    },
+    {
+      "id": "B032",
+      "members": [
+        "src/orchard.web/modules/orchard.publishlater/orchard.publishlater.csproj"
+      ]
+    },
+    {
+      "id": "B033",
+      "members": [
+        "src/orchard.web/modules/orchard.resources/orchard.resources.csproj"
+      ]
+    },
+    {
+      "id": "B034",
+      "members": [
+        "src/orchard.web/modules/orchard.securesocketslayer/orchard.securesocketslayer.csproj"
+      ]
+    },
+    {
+      "id": "B035",
+      "members": [
+        "src/orchard.web/modules/syscache/syscache.csproj"
+      ]
+    },
+    {
+      "id": "B036",
+      "members": [
+        "src/orchard.azure.tests/orchard.azure.tests.csproj"
+      ]
+    },
+    {
+      "id": "B037",
+      "members": [
+        "src/orchard.web/modules/orchard.themes/orchard.themes.csproj"
+      ]
+    },
+    {
+      "id": "B038",
+      "members": [
+        "src/orchard.web/modules/orchard.workflows/orchard.workflows.csproj"
+      ]
+    },
+    {
+      "id": "B039",
+      "members": [
+        "src/orchard.web/modules/orchard.antispam/orchard.antispam.csproj"
+      ]
+    },
+    {
+      "id": "B040",
+      "members": [
+        "src/orchard.web/modules/orchard.fields/orchard.fields.csproj"
+      ]
+    },
+    {
+      "id": "B041",
+      "members": [
+        "src/orchard.web/modules/orchard.tokens/tests/orchard.tokens.tests.csproj"
+      ]
+    },
+    {
+      "id": "B042",
+      "members": [
+        "src/orchard.web/modules/orchard.contenttypes/orchard.contenttypes.csproj"
+      ]
+    },
+    {
+      "id": "B043",
+      "members": [
+        "src/orchard.web/modules/orchard.users/orchard.users.csproj"
+      ]
+    },
+    {
+      "id": "B044",
+      "members": [
+        "src/orchard.web/modules/orchard.email/orchard.email.csproj"
+      ]
+    },
+    {
+      "id": "B045",
+      "members": [
+        "src/orchard.web/modules/orchard.scripting.csharp/orchard.scripting.csharp.csproj"
+      ]
+    },
+    {
+      "id": "B046",
+      "members": [
+        "src/orchard.web/modules/orchard.comments/orchard.comments.csproj"
+      ]
+    },
+    {
+      "id": "B047",
+      "members": [
+        "src/orchard.web/modules/orchard.customforms/orchard.customforms.csproj"
+      ]
+    },
+    {
+      "id": "B048",
+      "members": [
+        "src/orchard.web/modules/orchard.jobsqueue/orchard.jobsqueue.csproj"
+      ]
+    },
+    {
+      "id": "B049",
+      "members": [
+        "src/orchard.web/modules/orchard.templates/orchard.templates.csproj"
+      ]
+    },
+    {
+      "id": "B050",
+      "members": [
+        "src/orchard.web/modules/orchard.autoroute/orchard.autoroute.csproj"
+      ]
+    },
+    {
+      "id": "B051",
+      "members": [
+        "src/orchard.web/modules/orchard.projections/orchard.projections.csproj"
+      ]
+    },
+    {
+      "id": "B052",
+      "members": [
+        "src/orchard.web/modules/orchard.roles/orchard.roles.csproj"
+      ]
+    },
+    {
+      "id": "B053",
+      "members": [
+        "src/orchard.web/modules/orchard.recipes/orchard.recipes.csproj"
+      ]
+    },
+    {
+      "id": "B054",
+      "members": [
+        "src/orchard.web/modules/orchard.localization/orchard.localization.csproj"
+      ]
+    },
+    {
+      "id": "B055",
+      "members": [
+        "src/orchard.web/modules/orchard.setup/orchard.setup.csproj"
+      ]
+    },
+    {
+      "id": "B056",
+      "members": [
+        "src/orchard.web/modules/orchard.outputcache/orchard.outputcache.csproj"
+      ]
+    },
+    {
+      "id": "B057",
+      "members": [
+        "src/orchard.web/modules/orchard.contentpermissions/orchard.contentpermissions.csproj"
+      ]
+    },
+    {
+      "id": "B058",
+      "members": [
+        "src/orchard.web/modules/orchard.openid/orchard.openid.csproj"
+      ]
+    },
+    {
+      "id": "B059",
+      "members": [
+        "src/orchard.web/modules/orchard.projections/tests/orchard.projections.tests.csproj"
+      ]
+    },
+    {
+      "id": "B060",
+      "members": [
+        "src/orchard.web/modules/orchard.medialibrary/orchard.medialibrary.csproj"
+      ]
+    },
+    {
+      "id": "B061",
+      "members": [
+        "src/orchard.web/modules/orchard.taxonomies/orchard.taxonomies.csproj"
+      ]
+    },
+    {
+      "id": "B062",
+      "members": [
+        "src/orchard.web/modules/orchard.contentpicker/orchard.contentpicker.csproj"
+      ]
+    },
+    {
+      "id": "B063",
+      "members": [
+        "src/orchard.web/modules/orchard.importexport/orchard.importexport.csproj"
+      ]
+    },
+    {
+      "id": "B064",
+      "members": [
+        "src/orchard.web/modules/orchard.redis/orchard.redis.csproj"
+      ]
+    },
+    {
+      "id": "B065",
+      "members": [
+        "src/orchard.web/modules/markdown/markdown.csproj"
+      ]
+    },
+    {
+      "id": "B066",
+      "members": [
+        "src/orchard.web/modules/orchard.mediaprocessing/orchard.mediaprocessing.csproj"
+      ]
+    },
+    {
+      "id": "B067",
+      "members": [
+        "src/orchard.web/modules/orchard.audittrail/orchard.audittrail.csproj"
+      ]
+    },
+    {
+      "id": "B068",
+      "members": [
+        "src/orchard.web/modules/orchard.imageeditor/orchard.imageeditor.csproj"
+      ]
+    },
+    {
+      "id": "B069",
+      "members": [
+        "src/orchard.web/modules/orchard.medialibrary.websearch/orchard.medialibrary.websearch.csproj"
+      ]
+    },
+    {
+      "id": "B070",
+      "members": [
+        "src/orchard.web/modules/orchard.pages/orchard.pages.csproj"
+      ]
+    },
+    {
+      "id": "B071",
+      "members": [
+        "src/orchard.web/modules/orchard.layouts/orchard.layouts.csproj"
+      ]
+    },
+    {
+      "id": "B072",
+      "members": [
+        "src/orchard.web/modules/orchard.widgets/orchard.widgets.csproj"
+      ]
+    },
+    {
+      "id": "B073",
+      "members": [
+        "src/orchard.web/modules/orchard.dashboards/orchard.dashboards.csproj"
+      ]
+    },
+    {
+      "id": "B074",
+      "members": [
+        "src/orchard.web/themes/themes.csproj"
+      ]
+    },
+    {
+      "id": "B075",
+      "members": [
+        "src/orchard.web/modules/orchard.designertools/orchard.designertools.csproj"
+      ]
+    },
+    {
+      "id": "B076",
+      "members": [
+        "src/orchard.web/modules/orchard.dynamicforms/orchard.dynamicforms.csproj"
+      ]
+    },
+    {
+      "id": "B077",
+      "members": [
+        "src/orchard.web/modules/orchard.tags/orchard.tags.csproj"
+      ]
+    },
+    {
+      "id": "B078",
+      "members": [
+        "src/orchard.web/modules/orchard.blogs/orchard.blogs.csproj"
+      ]
+    },
+    {
+      "id": "B079",
+      "members": [
+        "src/orchard.web/modules/orchard.glimpse/orchard.glimpse.csproj"
+      ]
+    },
+    {
+      "id": "B080",
+      "members": [
+        "src/orchard.web/modules/upgrade/upgrade.csproj"
+      ]
+    },
+    {
+      "id": "B081",
+      "members": [
+        "src/orchard.tests.modules/orchard.tests.modules.csproj"
+      ]
+    },
+    {
+      "id": "B082",
+      "members": [
+        "src/orchard.web/modules/orchard.search/orchard.search.csproj"
+      ]
+    },
+    {
+      "id": "B083",
+      "members": [
+        "src/orchard.core.tests/orchard.core.tests.csproj"
+      ]
+    },
+    {
+      "id": "B084",
+      "members": [
+        "src/orchard.web/orchard.web.csproj"
+      ]
+    },
+    {
+      "id": "B085",
+      "members": [
+        "src/orchard.specs/orchard.specs.csproj"
+      ]
+    },
+    {
+      "id": "B086",
+      "members": [
+        "src/orchard.web.tests/orchard.web.tests.csproj"
+      ]
+    }
+  ],
+  "review": []
+}
