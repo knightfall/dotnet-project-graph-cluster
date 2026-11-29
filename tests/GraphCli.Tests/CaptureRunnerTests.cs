@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -89,6 +90,18 @@ namespace GraphCli.Tests
                 return file;
             }).ToArray();
             CollectionAssert.AreEqual(paths.Take(3).ToArray(), CaptureRunner.PackageReferenceProjects(paths).ToArray());
+        }
+
+        [TestMethod]
+        public void MsbuildRestoreOptsIntoPackagesConfigAndRespectsOverrides()
+        {
+            const string property = "RestorePackagesConfig";
+            var properties = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Assert.AreEqual("true", CaptureRunner.MsbuildRestoreProperties(properties, Array.Empty<string>())[property]);
+            Assert.IsFalse(properties.ContainsKey(property));
+            Assert.AreSame(properties, CaptureRunner.MsbuildRestoreProperties(properties, new[] { "/property:Other=true;restorePackagesConfig=false" }));
+            properties[property] = "false";
+            Assert.AreSame(properties, CaptureRunner.MsbuildRestoreProperties(properties, Array.Empty<string>()));
         }
 
         [TestMethod]
