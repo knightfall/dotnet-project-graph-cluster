@@ -40,6 +40,53 @@ namespace GraphCli.Tests
             result = Compare(source,candidate);
             Assert.AreEqual(3,result.ExitCode);
             StringAssert.Contains(result.Violations.Single(),"follows its consumer inside the batch");
+
+            candidate = Copy(source);
+            Add(candidate,"d","z");
+            result = Compare(source,candidate);
+            Assert.AreEqual(3,result.ExitCode);
+            StringAssert.Contains(result.Violations.Single(),"prerequisite is in a later accepted batch");
+        }
+
+        [TestMethod]
+        public void MultipleNewEdgesBetweenParallelBatchesReportACycleWitness()
+        {
+            var source = Graph();
+            var candidate = Copy(source);
+            Add(candidate,"b","z");
+            Add(candidate,"z","a");
+
+            var result = Compare(source,candidate);
+
+            Assert.AreEqual(3,result.ExitCode);
+            Assert.AreEqual(0,result.Review.Count);
+            var violation = result.Violations.Single();
+            StringAssert.Contains(violation,"batch cycle: 'billing-core' → 'independent' → 'billing-core'");
+            StringAssert.Contains(violation,"Constraint 'b' → 'z'");
+            StringAssert.Contains(violation,"Constraint 'z' → 'a'");
+            Assert.AreEqual(0,FrontierGreedy.Generate(candidate,PlanGraph.Read(candidate)).Validation.ExitCode);
+        }
+
+        [DataTestMethod]
+        [DataRow("runtime", "System.Web")]
+        [DataRow("format", "packagesConfig")]
+        public void NewlyIntroducedPhaseRiskRequiresReviewWithEvidence(string phase, string kind)
+        {
+            var source = Graph();
+            source["policy"]["phase"] = phase;
+            Seal(source);
+            var candidate = Copy(source);
+            var project = candidate["projects"].Single(p => (string)p["id"] == "a");
+            project["risks"] = new JArray(new JObject { ["kind"] = kind, ["evidenceId"] = "risk-1" });
+            candidate["evidence"] = new JArray(new JObject { ["id"] = "risk-1", ["locator"] = "src/a.csproj" });
+            Seal(candidate);
+
+            var result = Compare(source,candidate);
+
+            Assert.AreEqual(4,result.ExitCode);
+            StringAssert.Contains(result.Review.Single(),$"Project 'a' has a new phase risk '{kind}'.");
+            StringAssert.Contains(result.Review.Single(),"risk-1 src/a.csproj");
+            Assert.AreEqual(0,Compare(candidate,candidate).ExitCode);
         }
 
         [TestMethod]

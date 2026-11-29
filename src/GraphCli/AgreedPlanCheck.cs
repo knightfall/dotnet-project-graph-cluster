@@ -41,6 +41,7 @@ namespace GraphCli
                     result.Review.Add($"Project '{item.Key}' has new review causes: {string.Join(", ", item.Value.Except(prior, StringComparer.Ordinal))}.");
             }
             CompareCoverage(accepted, proposed, result);
+            CompareRisks(accepted, proposed, candidate.Scope, result);
 
             var before = Constraints(accepted);
             var after = Constraints(proposed);
@@ -50,14 +51,59 @@ namespace GraphCli
 
             var topology = new DirectedGraph(schedule.Waves.Keys, schedule.Dependencies.Select(d => (d.PrerequisiteBatch, d.ConsumerBatch)));
             var closure = topology.Nodes.ToDictionary(id => id, id => topology.Walk(new[] { id }, reverse: true), StringComparer.Ordinal);
-            foreach (var added in after.Keys.Except(before.Keys).OrderBy(k => k.To, StringComparer.Ordinal)
-                .ThenBy(k => k.From, StringComparer.Ordinal).ThenBy(k => k.Context, StringComparer.Ordinal))
-                EvaluateAdded(after[added], schedule, closure, baseline, result);
+            var added = after.Keys.Except(before.Keys).OrderBy(k => k.To, StringComparer.Ordinal)
+                .ThenBy(k => k.From, StringComparer.Ordinal).ThenBy(k => k.Context, StringComparer.Ordinal)
+                .Select(key => after[key]).ToList();
+            var cycleEdges = ReportBatchCycles(added, schedule, result);
+            foreach (var edge in added)
+                EvaluateAdded(edge, schedule, closure, cycleEdges, baseline, result);
             return result;
         }
 
+        private static HashSet<(string From, string To)> ReportBatchCycles(
+            List<Constraint> added, PlanValidation schedule, AgreementResult result)
+        {
+            var introduced = new Dictionary<(string From, string To), Constraint>();
+            foreach (var edge in added)
+            {
+                if (schedule.Assignments.TryGetValue(edge.Prerequisite, out var from) &&
+                    schedule.Assignments.TryGetValue(edge.Consumer, out var to) && from.Id != to.Id)
+                {
+                    var pair = (from.Id, to.Id);
+                    if (!introduced.ContainsKey(pair)) introduced.Add(pair, edge);
+                }
+            }
+
+            var affected = new HashSet<(string From, string To)>();
+            if (introduced.Count == 0) return affected;
+            var accepted = schedule.Dependencies.ToDictionary(d => (d.PrerequisiteBatch, d.ConsumerBatch));
+            var combined = new DirectedGraph(schedule.Waves.Keys, accepted.Keys.Concat(introduced.Keys));
+            foreach (var component in combined.Cycles())
+            {
+                var members = new HashSet<string>(component, StringComparer.Ordinal);
+                affected.UnionWith(introduced.Keys.Where(pair => members.Contains(pair.From) && members.Contains(pair.To)));
+                var witness = combined.CycleWitness(component);
+                var evidence = new List<string>();
+                for (var i = 1; i < witness.Length; i++)
+                {
+                    var pair = (witness[i - 1], witness[i]);
+                    if (introduced.TryGetValue(pair, out var edge))
+                        evidence.Add(Describe(edge));
+                    else
+                    {
+                        var dependency = accepted[pair];
+                        evidence.Add($"Accepted prerequisite '{dependency.PrerequisiteProject}' → '{dependency.ConsumerProject}'.");
+                    }
+                }
+                result.Violations.Add($"Candidate constraints form a batch cycle: {string.Join(" → ", witness.Select(id => $"'{id}'"))}. " +
+                    string.Join(" ", evidence));
+            }
+            return affected;
+        }
+
         private static void EvaluateAdded(Constraint edge, PlanValidation schedule,
-            Dictionary<string, Dictionary<string, string>> closure, PlanGraph baseline, AgreementResult result)
+            Dictionary<string, Dictionary<string, string>> closure, HashSet<(string From, string To)> cycleEdges,
+            PlanGraph baseline, AgreementResult result)
         {
             var description = Describe(edge);
             if (!baseline.Scope.Contains(edge.Consumer))
@@ -71,6 +117,7 @@ namespace GraphCli
                 result.Review.Add(description + " has a required endpoint without an accepted batch assignment.");
                 return;
             }
+            if (cycleEdges.Contains((from.Id, to.Id))) return;
             var batches = $" Accepted batches '{from.Id}' → '{to.Id}'.";
             if (from.Id == to.Id)
             {
@@ -84,6 +131,31 @@ namespace GraphCli
                 result.Violations.Add(description + batches + " The prerequisite is in a later accepted batch.");
             else
                 result.Review.Add(description + batches + " The new prerequisite removes agreed parallelism.");
+        }
+
+        private static void CompareRisks(JObject accepted, JObject candidate, HashSet<string> scope, AgreementResult result)
+        {
+            var baseline = Index(accepted, "projects");
+            var evidence = Index(candidate, "evidence");
+            foreach (var project in Data(candidate, "projects").OrderBy(p => (string)p["id"], StringComparer.Ordinal))
+            {
+                var id = (string)project["id"];
+                if (!scope.Contains(id)) continue;
+                baseline.TryGetValue(id, out var prior);
+                var known = new HashSet<string>(Data(prior, "risks").Select(r => (string)r["kind"]), StringComparer.Ordinal);
+                var newRisks = Data(project, "risks").GroupBy(r => (string)r["kind"], StringComparer.Ordinal)
+                    .Where(group => !string.IsNullOrEmpty(group.Key) && !known.Contains(group.Key))
+                    .OrderBy(group => group.Key, StringComparer.Ordinal);
+                foreach (var risk in newRisks)
+                {
+                    var origins = risk.Select(r => (string)r["evidenceId"]).Where(reference => !string.IsNullOrEmpty(reference))
+                        .Distinct(StringComparer.Ordinal).OrderBy(reference => reference, StringComparer.Ordinal)
+                        .Select(reference => DescribeEvidence(evidence, reference));
+                    var sources = string.Join(", ", origins);
+                    var suffix = sources.Length == 0 ? "" : $" Evidence: {sources}.";
+                    result.Review.Add($"Project '{id}' has a new phase risk '{risk.Key}'.{suffix}");
+                }
+            }
         }
 
         private static string Describe(Constraint edge) =>
@@ -163,10 +235,16 @@ namespace GraphCli
                         constraint = new Constraint { Prerequisite = from, Consumer = to, Context = label };
                         all.Add(key, constraint);
                     }
-                    if (id.Length > 0) constraint.Evidence.Add((id + " " + (string)claim?["locator"]).TrimEnd());
+                    if (id.Length > 0) constraint.Evidence.Add(DescribeEvidence(evidence, id));
                 }
             }
             return all;
+        }
+
+        private static string DescribeEvidence(Dictionary<string, JToken> evidence, string id)
+        {
+            evidence.TryGetValue(id, out var claim);
+            return (id + " " + (string)claim?["locator"]).TrimEnd();
         }
 
         private static string Context(Dictionary<string, JToken> contexts, string selection, string id, bool includeProperties = true)
