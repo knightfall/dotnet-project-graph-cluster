@@ -1,6 +1,6 @@
 # Orchard Release pilot
 
-The Windows CLI scheduled all 88 in-scope C# projects exactly once in both whole-solution runs. Local validation returned 0 for all four scopes and capacities. The cap-four repeat matched every graph, plan, Markdown and CSV file byte-for-byte. The repository owner's review accepts the first three proposed changes. Neon’s separate review and CI baseline approval are pending.
+The Windows CLI scheduled all 88 in-scope C# projects exactly once in both whole-solution runs. Local validation returned 0 for all four scopes and capacities. The cap-four repeat matched every graph, plan, Markdown and CSV file byte-for-byte. The maintainer and Neon accepted the first three batch boundaries. The Orchard.Profile migration has a staging check before merge. CI baseline approval remains open.
 
 The pilot used tool source commit `1942185b9ad8a4f3d0784d2176f482bf8941bbf5` (CLI assembly version `1.0.0.0`) and Orchard commit `5953441c0b9ed91db83c7cd824aa13016f3c7940`. The exact restore and build recipe, VS components, .NET Framework 4.8 reference assemblies and binlog digests are in the [capture record](capture.md). Binlogs and generated reports live under the local artifact directories.
 
@@ -90,13 +90,15 @@ All three are wave-zero singletons with no prerequisite batches. Greedy selected
 | **B002 · Orchard command-line tool** | Modernise the command tool while preserving argument parsing, command dispatch and its external invocation contract. Review its System.Web dependency. | Run the command parser suite in `src/Tools/Orchard.Tests`, check usage output, and exercise command dispatch with the Orchard.Specs tenant-listing scenario. | Orchard.Specs, Tools/Orchard.Tests and Orchard.Web are direct consumers. Four projects are downstream. |
 | **B003 · Orchard.Profile** | Modernise the profiling harness and preserve the existing site request and authentication workflows. The project carries a System.Web reference. | Run the profile suite against a configured local site. Check the warmup, admin and blog request scenarios, and confirm Orchard.Web still builds in the solution. | Orchard.Web consumes the ordering constraint. Three projects are downstream. |
 
-### Repository owner’s review
+### Maintainer and Neon review
 
 | Batch | Judgement | Conditions |
 | --- | --- | --- |
 | B001 | Accept | Keep the high-impact provider isolated. Rebuild Orchard.Framework and the solution, then test persisted LINQ queries with the target NHibernate version. |
 | B002 | Accept | Keep the command tool actionable on its own. Run its parser and command-dispatch tests. Its direct test project remains in B007 because the generic `tools` path supplies no specific module evidence. |
-| B003 | Accept | Keep the profiling harness standalone. Rebuild Orchard.Web and exercise the site warmup, admin and blog workloads. |
+| B003 | Accept batch boundary | Keep the profiling harness standalone. Rebuild Orchard.Web and the solution, then verify warmup, admin and blog requests against a seeded profiling site and database before merging a live B003 migration PR. Review the System.Web reference. |
+
+Both reviewers agreed on the three judgements. B003’s staging check applies to the migration PR for the batch. [Joint review on issue #10](https://github.com/knightfall/dotnet-project-graph-cluster/issues/10#issuecomment-7249447160)
 
 The owner also suggested splitting B022 because `Modules.Deprecated` describes lifecycle status across modules and supplies weak evidence of a shared feature change. The review identified two classification limits behind the singleton-heavy pilot. A test suite becomes uncertain when it refers to an unclassified shared project even if its feature is identifiable. Module inference misses hierarchical feature families and the Orchard command tool and its test sibling under `Tools`. Future clustering comparisons can measure supported test pairing and false grouping against these examples. [Owner’s Orchard review](https://github.com/knightfall/dotnet-project-graph-cluster/pull/20#issuecomment-7249317327)
 
