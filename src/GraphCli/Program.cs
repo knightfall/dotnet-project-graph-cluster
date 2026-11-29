@@ -1,15 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 
 namespace GraphCli
 {
     internal static class Program
     {
         private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project>]
-msbuild-graph validate --graph <file> --plan <file>
+msbuild-graph validate --graph <file> --plan <file> [--out <dir>]
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
 msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
 msbuild-graph graph <input.sln|input.csproj> --manifest <file> --phase <runtime|format> --max-batch-size <n> [--target <project>]
@@ -56,38 +58,64 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         if (phase != "runtime" && phase != "format") throw new ArgumentException("Use --phase runtime or format.");
                         if (!int.TryParse(Required(options, "--max-batch-size"), NumberStyles.None, CultureInfo.InvariantCulture, out var cap) || cap < 1)
                             throw new ArgumentException("--max-batch-size requires a positive integer.");
-                        if (args[0] == "plan") Required(options, "--out");
+                        string destination = args[0] == "plan" ? ReportExport.NewDestination(Required(options,"--out")) : null;
+                        if (args[0] == "graph" && options.ContainsKey("--out"))
+                            throw new ArgumentException("The graph command writes JSON to stdout.");
                         var manifestPath = Path.GetFullPath(Required(options, "--manifest"));
-                        var manifest = Contracts.Read(manifestPath, "capture");
-                        var root = (string)manifest["repositoryRoot"];
-                        root = root == null ? ProjectPaths.Root(input) : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(manifestPath), root));
+                        var graphInput = CaptureInput.Open(input, manifestPath);
+                        toolset = Toolset.Register();
                         string targetId = null;
                         if (options.TryGetValue("--target", out var target))
                         {
                             if (!input.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("--target requires a solution input.");
-                            toolset = Toolset.Register();
-                            targetId = Toolset.FindTarget(input, root, target);
+                            targetId = Toolset.FindTarget(input, graphInput.Root, target);
                         }
+                        Console.Error.WriteLine(toolset);
+                        var timer = Stopwatch.StartNew();
+                        var graphInventory = InventoryReader.Read(graphInput);
+                        var inventorySeconds = timer.Elapsed.TotalSeconds;
+                        timer.Restart();
+                        var graphEvidence = BuildEvidence.Read(graphInput, graphInventory);
+                        var evidenceSeconds = timer.Elapsed.TotalSeconds;
+                        timer.Restart();
+                        var snapshot = SchedulingGraph.Create(graphInventory, graphEvidence, targetId, phase, cap);
+                        var graphSeconds = timer.Elapsed.TotalSeconds;
                         if (args[0] == "graph")
                         {
-                            var graphInput = CaptureInput.Open(input, manifestPath);
-                            if (toolset == null) toolset = Toolset.Register();
-                            Console.Error.WriteLine(toolset);
-                            var graphInventory = InventoryReader.Read(graphInput);
-                            var graphEvidence = BuildEvidence.Read(graphInput, graphInventory);
-                            Console.WriteLine(SchedulingGraph.Create(graphInventory, graphEvidence, targetId, phase, cap));
+                            Console.WriteLine(snapshot);
                             return 0;
                         }
-                        throw new InvalidOperationException("Plan generation requires the inventory and planner stages (T03–T08).");
+                        timer.Restart();
+                        var generatedGraph = PlanGraph.Read(snapshot);
+                        var proposal = FrontierGreedy.Generate(snapshot, generatedGraph);
+                        var metadata = new JObject
+                        {
+                            ["toolVersion"] = typeof(Program).Assembly.GetName().Version.ToString(),
+                            ["toolset"] = toolset, ["capturedUtc"] = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                            ["manifest"] = graphInput.Document.DeepClone(),
+                            ["inventorySeconds"] = inventorySeconds, ["evidenceSeconds"] = evidenceSeconds,
+                            ["graphSeconds"] = graphSeconds, ["planningAndValidationSeconds"] = timer.Elapsed.TotalSeconds,
+                            ["captureResults"] = JArray.FromObject(graphEvidence.Captures)
+                        };
+                        ReportExport.Write(destination, snapshot, proposal.Plan, generatedGraph, proposal.Validation, proposal.Decisions, metadata);
+                        PrintSummary(generatedGraph, proposal.Validation, snapshot, destination);
+                        return proposal.Validation.ExitCode;
                     case "validate":
-                        var files = Options(args, 1, "--graph", "--plan");
-                        var graph = PlanGraph.Read(Contracts.Read(Required(files, "--graph"), "graph"));
+                        var files = Options(args, 1, "--graph", "--plan", "--out");
+                        var validatedSnapshot = Contracts.Read(Required(files, "--graph"), "graph");
+                        var graph = PlanGraph.Read(validatedSnapshot);
                         var plan = Contracts.Read(Required(files, "--plan"), "plan");
                         var validation = PlanValidator.Validate(graph, plan);
                         foreach (var error in validation.Errors) Console.Error.WriteLine(error);
                         if (validation.Errors.Count == 0)
                         {
-                            Console.WriteLine($"Valid {graph.Phase} plan with {validation.Waves.Count} batches and {graph.Reviews.Count} review projects.");
+                            string reportPath = null;
+                            if (files.TryGetValue("--out", out var output))
+                            {
+                                reportPath = ReportExport.NewDestination(output);
+                                ReportExport.Write(reportPath, validatedSnapshot, plan, graph, validation, null, null);
+                            }
+                            PrintSummary(graph, validation, validatedSnapshot, reportPath);
                             foreach (var batch in validation.Waves.OrderBy(b => b.Value).ThenBy(b => b.Key, StringComparer.Ordinal))
                             {
                                 var needs = validation.Dependencies.Where(d => d.ConsumerBatch == batch.Key).Select(d => d.PrerequisiteBatch);
@@ -103,6 +131,18 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                 Console.Error.WriteLine((toolset == null ? "" : toolset + Environment.NewLine) + ex.Message);
                 return 2;
             }
+        }
+
+        private static void PrintSummary(PlanGraph graph, PlanValidation validation, JObject snapshot, string destination)
+        {
+            Console.WriteLine($"Valid {graph.Phase} plan with {validation.Waves.Count} batches, {validation.Assignments.Count} scheduled projects and {graph.Reviews.Count} review projects.");
+            if (snapshot["coverage"] is JArray coverage)
+            {
+                var counts = coverage.GroupBy(c => (string)c["status"]).OrderBy(g => g.Key, StringComparer.Ordinal)
+                    .Select(g => $"{g.Count()} {g.Key}");
+                Console.WriteLine("Capture coverage: " + string.Join(", ", counts));
+            }
+            if (destination != null) Console.WriteLine($"Reports written to {destination}");
         }
 
         private static string Input(string value, params string[] extensions)
