@@ -1,6 +1,6 @@
 # Orchard Release pilot
 
-The Windows CLI scheduled all 88 in-scope C# projects exactly once in both whole-solution runs. Local validation returned 0 for all four scopes and capacities. The cap-four repeat matched every graph, plan, Markdown and CSV file byte-for-byte. Maintainer judgements and CI baseline approval are pending.
+The Windows CLI scheduled all 88 in-scope C# projects exactly once in both whole-solution runs. Local validation returned 0 for all four scopes and capacities. The cap-four repeat matched every graph, plan, Markdown and CSV file byte-for-byte. The repository owner's review accepts the first three proposed changes. Neon’s separate review and CI baseline approval are pending.
 
 The pilot used tool source commit `1942185b9ad8a4f3d0784d2176f482bf8941bbf5` (CLI assembly version `1.0.0.0`) and Orchard commit `5953441c0b9ed91db83c7cd824aa13016f3c7940`. The exact restore and build recipe, VS components, .NET Framework 4.8 reference assemblies and binlog digests are in the [capture record](capture.md). Binlogs and generated reports live under the local artifact directories.
 
@@ -90,13 +90,25 @@ All three are wave-zero singletons with no prerequisite batches. Greedy selected
 | **B002 · Orchard command-line tool** | Modernise the command tool while preserving argument parsing, command dispatch and its external invocation contract. Review its System.Web dependency. | Run the command parser suite in `src/Tools/Orchard.Tests`, check usage output, and exercise command dispatch with the Orchard.Specs tenant-listing scenario. | Orchard.Specs, Tools/Orchard.Tests and Orchard.Web are direct consumers. Four projects are downstream. |
 | **B003 · Orchard.Profile** | Modernise the profiling harness and preserve the existing site request and authentication workflows. The project carries a System.Web reference. | Run the profile suite against a configured local site. Check the warmup, admin and blog request scenarios, and confirm Orchard.Web still builds in the solution. | Orchard.Web consumes the ordering constraint. Three projects are downstream. |
 
-For each batch, record **accept**, **split** or **regroup**, the reason, and what establishes that its consumers can keep building.
+### Repository owner’s review
+
+| Batch | Judgement | Conditions |
+| --- | --- | --- |
+| B001 | Accept | Keep the high-impact provider isolated. Rebuild Orchard.Framework and the solution, then test persisted LINQ queries with the target NHibernate version. |
+| B002 | Accept | Keep the command tool actionable on its own. Run its parser and command-dispatch tests. Its direct test project remains in B007 because the generic `tools` path supplies no specific module evidence. |
+| B003 | Accept | Keep the profiling harness standalone. Rebuild Orchard.Web and exercise the site warmup, admin and blog workloads. |
+
+The owner also suggested splitting B022 because `Modules.Deprecated` describes lifecycle status across modules and supplies weak evidence of a shared feature change. The review identified two classification limits behind the singleton-heavy pilot. A test suite becomes uncertain when it refers to an unclassified shared project even if its feature is identifiable. Module inference misses hierarchical feature families and the Orchard command tool and its test sibling under `Tools`. Future clustering comparisons can measure supported test pairing and false grouping against these examples. [Owner’s Orchard review](https://github.com/knightfall/dotnet-project-graph-cluster/pull/20#issuecomment-7249317327)
+
+### Baseline checks on the pinned build
 
 The B001 LINQ fixture passed on the pinned build. It persisted three records in SQL Server Compact, filtered for two names, and checked both the count and enumerated results. The test reaches NHibernate.Linq through Orchard.Framework, so it is absent from the graph's direct-test suggestions.
 
 The pinned B002 command tool printed usage and returned 0. All 13 parser tests passed. Orchard.Specs installed a temporary ASP.NET site, added a tenant, and verified that `tenant list` printed the expected tenant and request host. These tests used the restored NUnit 2.7.1 runner's .NET 4 agent. Its default single-process runtime is .NET 3.5 and cannot load the .NET Framework 4.8 test assemblies. Repeat these baseline checks after the proposed changes.
 
-The Orchard.Profile scenarios remain unverified. The pinned `src/Orchard.Profile/Readme.txt` requires a seeded profiling site on localhost port 80 and a separate test database. Its client reads HTTP error responses as part of the load run, so verify status codes and successful sign-in explicitly when checking B003.
+The Orchard.Profile scenarios remain unverified. The pinned `src/Orchard.Profile/Readme.txt` requires a seeded profiling site on localhost port 80 and a separate test database. Release staging with `Orchard.proj /t:Package-Stage;Profiling-Stage` succeeded in 67.34 s. In a disposable SQL Server 2025 LocalDB instance, the setup recipe completed and the site reached `State: Running`. The setup CLI hung during shutdown and was stopped after the recipe finished. A separate command session then created all five test blogs.
+
+IIS Express received access denied when registering localhost port 80. It started on port 51873, where the first login request returned HTTP 500 because Windows Application Control blocked the generated `App_global.asax.dll` with HRESULT `0x800711C7`. This prevented verification of sign-in and the warmup, admin and blog workload. The temporary server and LocalDB instance were stopped. When B003 is tested on a suitable host, verify status codes and successful sign-in explicitly. The profile client also reads HTTP error responses as part of its load run.
 
 ```powershell
 $pilotRoot = (Resolve-Path $orchard).Path
@@ -117,3 +129,6 @@ After recording the batch judgements, approve an exact graph and plan pair for t
 | --- | --- | --- |
 | `cap4` | `500c4f2937ca0e87f1d669f79666318e03ff0fae48723fe101b37e3c4e4f7af5` | `07bef335c2e3b5e37abb835f06278dcc2ea1556dd6064cff507aec0d01a68aa2` |
 | `cap2` | `920f5ab7dfb1557f6253c236dbd0fc3531ac23c73351500c622c444fd37ba5bb` | `f5e1bc96be9a89a057d1cbcd3131c3c2ab63be03ec054e60d8a68943d6d92248` |
+| Proposed cap-four B022 split | `500c4f2937ca0e87f1d669f79666318e03ff0fae48723fe101b37e3c4e4f7af5` | `a2d50d14ae519b7aa6b01b174e976aae2e3413916b5c1657fd6360caf0db1c9a` |
+
+The proposed split keeps Orchard.Media in B022 and assigns Orchard.MediaPicker and Orchard.Rules to `orchard-media-picker` and `orchard-rules`. Keep every other batch ID and member as generated in `cap4/plan.json`. Validate the edited plan against `cap4/graph.json` and export with `--out cap4-split-b022`. The exported plan validated with exit 0 and covers 88 projects in 88 singleton batches. All eight added-wait rows from the original cap-four plan disappeared.
