@@ -175,6 +175,29 @@ namespace GraphCli.Tests
         }
 
         [TestMethod]
+        [DoNotParallelize]
+        public void NugetProjectRestoreUsesTheSolutionThatContainsTheEntryProject()
+        {
+            CommandTests.WriteTargetedSolution(root, "net48", false);
+            var directory = Path.Combine(root, "AppB");
+            var project = Path.Combine(directory, "AppB.csproj");
+            File.Copy(Path.Combine(root, "Targets.sln"), Path.Combine(directory, "Unrelated.sln"));
+            File.WriteAllText(Path.Combine(directory, "Unreadable.sln"), "Incomplete solution.");
+            var msbuild = Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH");
+            var visualStudio = Environment.GetEnvironmentVariable("VisualStudioVersion");
+            try { Toolset.Register(); }
+            finally
+            {
+                Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", msbuild);
+                Environment.SetEnvironmentVariable("VisualStudioVersion", visualStudio);
+            }
+
+            Assert.AreEqual(root, CaptureRunner.NugetSolutionDirectory(project));
+            Directory.CreateDirectory(Path.Combine(directory, ".git"));
+            Assert.AreEqual(directory, CaptureRunner.NugetSolutionDirectory(project));
+        }
+
+        [TestMethod]
         public void LiveDotnetCaptureAndImportObserveEveryProject()
         {
             CommandTests.WriteTargetedSolution(root, "net10.0", false);
