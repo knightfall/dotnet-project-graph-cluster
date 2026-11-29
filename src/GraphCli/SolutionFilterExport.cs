@@ -55,11 +55,12 @@ namespace GraphCli
             {
                 var metadata = JObject.Parse(File.ReadAllText(metadataPath));
                 captureSelections = metadata["manifest"]?["captures"] as JArray ?? metadata["captureSelections"] as JArray;
-                var root = PlanGraph.Value(metadata["inputRoot"]) ?? PlanGraph.Value(metadata["manifest"]?["repositoryRoot"]);
-                if (root != null && Path.IsPathRooted(root))
+                var root = PlanGraph.Value(metadata["inputRoot"]);
+                if (!IsLocalAbsolutePath(root)) root = PlanGraph.Value(metadata["manifest"]?["repositoryRoot"]);
+                if (IsLocalAbsolutePath(root))
                 {
                     var originalEntry = PlanGraph.Value(metadata["inputEntry"]);
-                    if (originalEntry != null && Path.IsPathRooted(originalEntry) && File.Exists(originalEntry) &&
+                    if (IsLocalAbsolutePath(originalEntry) && File.Exists(originalEntry) &&
                         ProjectPaths.Id(root, originalEntry) == entryPoint)
                         return new Source(root, originalEntry, captureSelections);
                     var entry = FindEntry(root);
@@ -75,6 +76,11 @@ namespace GraphCli
                 }
             throw new FileNotFoundException($"Cannot locate the graph input '{entryPoint}'. Keep run-metadata.json beside graph.json or run from the input checkout.");
         }
+
+        private static bool IsLocalAbsolutePath(string path) => !string.IsNullOrWhiteSpace(path) &&
+            !path.Replace('\\', '/').StartsWith("//", StringComparison.Ordinal) &&
+            path.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Path.IsPathRooted(path) &&
+            Uri.TryCreate(path, UriKind.Absolute, out var uri) && uri.IsFile && !uri.IsUnc;
 
         internal static string FindSourcePath(string root, string id)
         {

@@ -100,6 +100,8 @@ Resolver observations retain the direct or transitive output parameter, task con
 
 Repeat `--selection "Debug|Any CPU"` and `--selection "Release|Any CPU"` to capture both configurations. Use `--target` to select solution projects and `--property Key=Value` for global build properties. With targeted restores the CLI restores the requested projects directly. Use `--restore-tool` to select MSBuild, .NET, or NuGet explicitly. For a targeted mixed build, NuGet restores `packages.config` files and the build host restores PackageReference projects. Use `--allow-failed-build` to write a manifest for a failed build with a usable binlog. One-shot plans save their capture in `<out>/capture` by default, and `--capture-out` saves it separately. Binlog import copies the log and reads the invocation from it without starting a build.
 
+`steps.json`, `capture.json`, and `.binlog` files can record build arguments and properties verbatim. If you plan to share a capture, avoid passing secrets or tokens through `--property` or `--msbuild-arg`.
+
 ## Export a scheduling graph
 
 ```powershell

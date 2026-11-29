@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Build.Construction;
 using Newtonsoft.Json.Linq;
@@ -367,10 +368,19 @@ namespace GraphCli
                 if (project == null) continue;
                 foreach (var reference in project.Descendants().Where(e => e.Name.LocalName == "ProjectReference"))
                 {
-                    var include = (string)reference.Attribute("Include");
-                    if (include == null || include.IndexOfAny(new[] { '$', '@', '%', '*', '?', ';' }) >= 0
-                        || !include.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) continue;
-                    queue.Enqueue(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path), include.Replace('\\', Path.DirectorySeparatorChar))));
+                    var include = ((string)reference.Attribute("Include"))?.Replace('\\', Path.DirectorySeparatorChar);
+                    if (include == null || !include.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+                        include.IndexOfAny(new[] { '$', '@', '%', '*', '?', ';', ':' }) >= 0 ||
+                        include.IndexOfAny(Path.GetInvalidPathChars()) >= 0) continue;
+                    try
+                    {
+                        if (!Path.IsPathRooted(include))
+                            queue.Enqueue(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path), include)));
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+                    {
+                        // Leave malformed project references to MSBuild's diagnostics.
+                    }
                 }
             }
         }
@@ -403,11 +413,15 @@ namespace GraphCli
 
         private static XElement ReadProjectForDiscovery(string path)
         {
-            try { return XDocument.Load(path).Root; }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Xml.XmlException)
+            try
             {
-                // Inventory will report the project error. Ignoring unreadable XML here
-                // keeps discovery from masking healthy projects or guessing a desktop host.
+                using (var stream = File.OpenRead(path))
+                using (var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
+                    return XDocument.Load(reader).Root;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is XmlException)
+            {
+                // Inventory reports unreadable projects. Discovery can continue without guessing a desktop host.
                 return null;
             }
         }
@@ -420,9 +434,10 @@ namespace GraphCli
 
         internal static IEnumerable<string> PackageReferenceProjects(IEnumerable<string> paths)
         {
-            foreach (var path in paths.Where(File.Exists))
+            foreach (var path in paths)
             {
-                var project = XDocument.Load(path).Root;
+                var project = ReadProjectForDiscovery(path);
+                if (project == null) continue;
                 if (HasSdkDeclaration(project) || project.Descendants().Any(element => element.Name.LocalName == "PackageReference"
                     || element.Name.LocalName == "RestoreProjectStyle" &&
                     element.Value.Trim().Equals("PackageReference", StringComparison.OrdinalIgnoreCase)))
@@ -458,12 +473,33 @@ namespace GraphCli
 
         private static string FindDotnet() => FindExecutable("dotnet", Environment.GetEnvironmentVariable("DOTNET_ROOT")) ?? FindExecutable("dotnet");
 
-        private static string FindExecutable(string name, string folder = null)
+        internal static string FindExecutable(string name, string folder = null)
         {
             var suffix = Path.DirectorySeparatorChar == '\\' ? ".exe" : "";
             var filename = name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name : name + suffix;
             var folders = folder == null ? (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator) : new[] { folder };
-            return folders.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => Path.Combine(p.Trim('"'), filename)).FirstOrDefault(File.Exists);
+            foreach (var entry in folders)
+            {
+                var dir = entry.Trim();
+                if (dir.Length >= 2 && dir[0] == '"' && dir[dir.Length - 1] == '"')
+                    dir = dir.Substring(1, dir.Length - 2).Trim();
+                if (string.IsNullOrWhiteSpace(dir) || dir.IndexOfAny(Path.GetInvalidPathChars()) >= 0) continue;
+                var windowsSeparators = dir.Replace('/', '\\');
+                if (windowsSeparators.StartsWith(@"\\", StringComparison.Ordinal)) continue;
+                try
+                {
+                    if (!Path.IsPathRooted(dir)) continue;
+                    // Windows also considers drive-relative and current-drive paths rooted.
+                    if (suffix.Length != 0 && Path.GetPathRoot(dir)?.Length != 3) continue;
+                    var candidate = Path.GetFullPath(Path.Combine(dir, filename));
+                    if (File.Exists(candidate)) return candidate;
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+                {
+                    // Ignore invalid PATH entries and continue searching.
+                }
+            }
+            return null;
         }
 
         private static string RequireExecutable(string path, string option) => File.Exists(path) ? Path.GetFullPath(path) :
@@ -605,12 +641,14 @@ namespace GraphCli
         internal static string RelativeEntry(string root, string path) => Uri.UnescapeDataString(
             new Uri(root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar).MakeRelativeUri(new Uri(path)).ToString());
 
-        private static string GitRevision(string root)
+        internal static string GitRevision(string root)
         {
             if (!Directory.Exists(Path.Combine(root, ".git")) && !File.Exists(Path.Combine(root, ".git"))) return null;
+            var executable = FindExecutable("git");
+            if (executable == null) return null;
             try
             {
-                using (var git = Process.Start(new ProcessStartInfo("git", "-C " + Quote(root) + " rev-parse HEAD")
+                using (var git = Process.Start(new ProcessStartInfo(executable, "-C " + Quote(root) + " rev-parse HEAD")
                 {
                     UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
                 }))
