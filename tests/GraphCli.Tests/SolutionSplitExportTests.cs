@@ -132,22 +132,7 @@ namespace GraphCli.Tests
         [TestMethod]
         public void AddedProjectMappingsUseCapturedConfigurationAndPlatform()
         {
-            const string id = "only.csproj";
-            File.WriteAllText(Path.Combine(root, "Only.csproj"), "<Project />");
-            var project = ReportExportTests.Project(id);
-            project["contexts"] = new JArray("actual");
-            var snapshot = FrontierGreedyTests.Snapshot(4, new[] { project }, Array.Empty<JObject>());
-            snapshot["scope"]["mode"] = "project";
-            snapshot["scope"]["entryPoint"] = id;
-            snapshot["contexts"] = new JArray(new JObject
-            {
-                ["id"] = "actual", ["selection"] = "release", ["configuration"] = "Release",
-                ["platform"] = "x64", ["outer"] = false
-            });
-            snapshot["fingerprint"] = Contracts.Fingerprint(snapshot);
-            File.WriteAllText(Path.Combine(root, "graph.json"), snapshot.ToString());
-            File.WriteAllText(Path.Combine(root, "plan.json"),
-                ReportExportTests.Plan(snapshot, ReportExportTests.Batch("B001", id)).ToString());
+            WriteCapturedMapping("Release", "x64");
             Run(0, "validate --graph graph.json --plan plan.json --out split --emit-sln --emit-slnx");
             var classicFile = Path.Combine(root, "split", "sln", "B001.sln");
             RegisterParser();
@@ -160,6 +145,74 @@ namespace GraphCli.Tests
                 (string)rule.Attribute("Project") == "Release"));
             Assert.IsTrue(xml.Descendants("Platform").Any(rule => (string)rule.Attribute("Solution") == "Release|Any CPU" &&
                 (string)rule.Attribute("Project") == "x64"));
+        }
+
+        [DataTestMethod]
+        [DataRow("Release\rnext", "x64")]
+        [DataRow("Release\nnext", "x64")]
+        [DataRow("Release|next", "x64")]
+        [DataRow("Release\"next", "x64")]
+        [DataRow("Release", "x64\rnext")]
+        [DataRow("Release", "x64\nnext")]
+        [DataRow("Release", "x64|next")]
+        [DataRow("Release", "x64\"next")]
+        [DataRow("Release", "x64=next")]
+        public void ValidateRejectsInvalidClassicConfigurationMappings(string configuration, string platform)
+        {
+            WriteCapturedMapping(configuration, platform);
+            StringAssert.Contains(Run(2, "validate --graph graph.json --plan plan.json --out split --emit-sln"),
+                "configuration or platform name cannot be represented");
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "split")));
+        }
+
+        [DataTestMethod]
+        [DataRow(@"\\nonexistent.invalid\share")]
+        [DataRow("//nonexistent.invalid/share")]
+        [DataRow(@"\\?\C:\")]
+        [DataRow(@"\\.\C:\")]
+        [DataRow("file://nonexistent.invalid/share")]
+        public void ValidationDiscardsRemoteAndDeviceCapturePaths(string unsafeRoot)
+        {
+            var reports = Directory.CreateDirectory(Path.Combine(root, "reports")).FullName;
+            var graphFile = Path.Combine(reports, "graph.json");
+            var solution = Path.Combine(root, "App.sln");
+            File.WriteAllText(solution, "");
+            var graph = new JObject { ["scope"] = new JObject { ["mode"] = "solution", ["entryPoint"] = "App.sln" } };
+            var metadataPath = Path.Combine(reports, "run-metadata.json");
+            var metadata = new JObject
+            {
+                ["inputRoot"] = unsafeRoot,
+                ["inputEntry"] = unsafeRoot + "/App.sln",
+                ["manifest"] = new JObject { ["repositoryRoot"] = unsafeRoot }
+            };
+            File.WriteAllText(metadataPath, metadata.ToString());
+            Assert.AreEqual(solution, SolutionFilterExport.ForValidation(graph, graphFile).Entry);
+
+            metadata["inputRoot"] = root;
+            File.WriteAllText(metadataPath, metadata.ToString());
+            var source = SolutionFilterExport.ForValidation(graph, graphFile);
+            Assert.AreEqual(solution, source.Entry);
+            Assert.AreEqual(root, source.Root);
+        }
+
+        private void WriteCapturedMapping(string configuration, string platform)
+        {
+            const string id = "only.csproj";
+            File.WriteAllText(Path.Combine(root, "Only.csproj"), "<Project />");
+            var project = ReportExportTests.Project(id);
+            project["contexts"] = new JArray("actual");
+            var snapshot = FrontierGreedyTests.Snapshot(4, new[] { project }, Array.Empty<JObject>());
+            snapshot["scope"]["mode"] = "project";
+            snapshot["scope"]["entryPoint"] = id;
+            snapshot["contexts"] = new JArray(new JObject
+            {
+                ["id"] = "actual", ["selection"] = "release", ["configuration"] = configuration,
+                ["platform"] = platform, ["outer"] = false
+            });
+            snapshot["fingerprint"] = Contracts.Fingerprint(snapshot);
+            File.WriteAllText(Path.Combine(root, "graph.json"), snapshot.ToString());
+            File.WriteAllText(Path.Combine(root, "plan.json"),
+                ReportExportTests.Plan(snapshot, ReportExportTests.Batch("B001", id)).ToString());
         }
 
         private static void RegisterParser()
