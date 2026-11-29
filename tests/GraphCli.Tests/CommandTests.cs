@@ -15,6 +15,11 @@ namespace GraphCli.Tests
         internal static string Run(int expectedExit, string arguments, string workingDirectory = null, bool stdoutOnly = false)
         {
             var executable = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "msbuild-graph.exe");
+            return RunProgram(executable, expectedExit, arguments, workingDirectory, stdoutOnly);
+        }
+
+        internal static string RunProgram(string executable, int expectedExit, string arguments, string workingDirectory, bool stdoutOnly = false)
+        {
             using (var process = Process.Start(new ProcessStartInfo(executable, arguments)
             {
                 WorkingDirectory = workingDirectory ?? Root,

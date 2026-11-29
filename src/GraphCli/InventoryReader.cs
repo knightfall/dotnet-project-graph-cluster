@@ -189,7 +189,7 @@ namespace GraphCli
                 {
                     var declaration = new Declaration { Kind = kind, Include = item.EvaluatedInclude, Source = Label(item.GetMetadataValue("DefiningProjectFullPath")) };
                     foreach (var field in new[] { "ReferenceOutputAssembly", "BuildReference", "Private", "Targets", "SetConfiguration", "SetPlatform",
-                        "SetTargetFramework", "AdditionalProperties", "Properties", "GlobalPropertiesToRemove", "Version", "Aliases" })
+                        "SetTargetFramework", "AdditionalProperties", "Properties", "GlobalPropertiesToRemove", "SkipGetTargetFrameworkProperties", "Version", "Aliases" })
                     {
                         var value = item.GetMetadataValue(field);
                         if (!string.IsNullOrEmpty(value)) declaration.Metadata[field] = value;
@@ -276,18 +276,36 @@ namespace GraphCli
             }
         }
 
-        private string RecoverProject(InventoryProject record, CaptureSelection capture, Dictionary<string,string> properties, ProjectCollection collection)
+        private string RecoverProject(InventoryProject record, CaptureSelection capture, Dictionary<string,string> properties,
+            ProjectCollection collection, string inheritedFramework = null)
         {
-            var count = record.Evaluations.Count;
-            var ev = Instance(record, capture, properties);
-            if (record.Evaluations.Count == count) return ev.Id;
-            ProjectInstance project;
-            try { project = new ProjectInstance(record.Path, properties, null, collection); }
+            Evaluation ev = null;
+            ProjectInstance project = null;
+            try
+            {
+                if (!string.IsNullOrEmpty(inheritedFramework))
+                {
+                    // Probe without the consumer's global property, as GetTargetFrameworks does.
+                    project = new ProjectInstance(record.Path, properties, null, collection);
+                    var inner = project.GetPropertyValue("TargetFrameworks").Split(';')
+                        .FirstOrDefault(f => StringComparer.OrdinalIgnoreCase.Equals(f.Trim(), inheritedFramework));
+                    if (inner != null)
+                    {
+                        properties["TargetFramework"] = inner.Trim();
+                        project = null;
+                    }
+                }
+                var count = record.Evaluations.Count;
+                ev = Instance(record, capture, properties);
+                if (record.Evaluations.Count == count) return ev.Id;
+                project = project ?? new ProjectInstance(record.Path, properties, null, collection);
+            }
             catch (Exception ex) when (ex is InvalidProjectFileException || ex is IOException || ex is UnauthorizedAccessException)
             {
                 if (solution == null && record.Path == input.Entry && (!File.Exists(record.Path) || ex is UnauthorizedAccessException ||
                     (ex is InvalidProjectFileException invalid && invalid.ErrorCode == "MSB4025" &&
                      StringComparer.OrdinalIgnoreCase.Equals(invalid.ProjectFile, input.Entry)))) throw;
+                ev = ev ?? Instance(record, capture, properties);
                 ev.Error = $"Cannot evaluate {record.Id} in {capture.Id}: {ex.Message}";
                 return ev.Id;
             }
@@ -307,19 +325,32 @@ namespace GraphCli
         {
             var child = data.ById[reference.Project];
             var next = new Dictionary<string,string>(properties, StringComparer.OrdinalIgnoreCase);
+            string inheritedFramework = null;
+            if (!capture.GlobalProperties.ContainsKey("TargetFramework") &&
+                !(reference.Metadata.TryGetValue("SkipGetTargetFrameworkProperties", out var skip) &&
+                    StringComparer.OrdinalIgnoreCase.Equals(skip, "true")))
+            {
+                next.TryGetValue("TargetFramework", out inheritedFramework);
+                next.Remove("TargetFramework");
+            }
             foreach (var field in new[] { "Properties", "AdditionalProperties", "SetConfiguration", "SetPlatform", "SetTargetFramework" })
                 if (reference.Metadata.TryGetValue(field, out var assignments))
                     foreach (var pair in assignments.Split(';').Select(s => s.Split(new[] {'='}, 2)).Where(v => v.Length == 2))
                         next[pair[0].Trim()] = pair[1];
             if (reference.Metadata.TryGetValue("GlobalPropertiesToRemove", out var remove))
-                foreach (var key in remove.Split(';')) next.Remove(key.Trim());
+                foreach (var key in remove.Split(';').Select(k => k.Trim()))
+                {
+                    next.Remove(key);
+                    if (StringComparer.OrdinalIgnoreCase.Equals(key, "TargetFramework")) inheritedFramework = null;
+                }
             if (solution != null && child.Mappings.TryGetValue(capture.Id, out var mapping)) MapConfiguration(next, mapping);
             else if (solution != null && !project.GetPropertyValue("ShouldUnsetParentConfigurationAndPlatform").Equals("false", StringComparison.OrdinalIgnoreCase))
             {
                 next.Remove("Configuration");
                 next.Remove("Platform");
             }
-            reference.ReferencedEvaluations.Add(RecoverProject(child,capture,next,collection));
+            if (next.ContainsKey("TargetFramework")) inheritedFramework = null;
+            reference.ReferencedEvaluations.Add(RecoverProject(child, capture, next, collection, inheritedFramework));
         }
 
         private static void MapConfiguration(Dictionary<string,string> properties, SelectionMapping mapping)
