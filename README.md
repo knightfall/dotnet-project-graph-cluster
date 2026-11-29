@@ -33,7 +33,7 @@ Exit 0 denotes success, 2 invalid invocation/input, 3 an invalid plan, and 4 a v
 & $cli validate --graph examples/v1/graph.json --plan examples/v1/plan.json
 ```
 
-The validator checks exact coverage, authoritative review dispositions, the graph's size cap, prerequisites and cycles between batches. It derives batch prerequisites and waves from the graph and the supplied membership order. Batch IDs are case-sensitive strings and remain as supplied. A review entry can be a project ID or an object with `project` and `causeIds`. When causes are supplied, they must match the graph. Plan generation and report export are tracked under T08.
+The validator checks exact coverage, authoritative review dispositions, the graph's size cap, prerequisites and cycles between batches. It derives batch prerequisites and waves from the graph and the supplied membership order. Batch IDs are case-sensitive strings and remain as supplied. A review entry can be a project ID or an object with `project` and `causeIds`. When causes are supplied, they must match the graph.
 
 ## Inspect evaluated inputs
 
@@ -67,3 +67,18 @@ Resolver observations retain the direct or transitive output parameter, task con
 The graph uses prerequisite-to-consumer arcs and assigns earliest waves to schedulable projects. A target scopes change assignments to its prerequisites while keeping known solution consumers in the snapshot. Runtime planning includes proved primary binary relationships. Format planning uses build ordering. Each blocked project retains its direct and inherited causes and a witness path. Graph fingerprinting preserves the order of witness paths and copy chains.
 
 Frontier Greedy seeds a batch by lowest project wave, greatest distinct downstream count, and ordinal project ID. It adds ready dedicated tests first, then directly related projects in the same feature, then feature siblings with a shared prerequisite. Members with different migration risks stay separate unless a dedicated test directly validates the change. The planner independently validates the result and computes tests to run and waits added for downstream consumers.
+
+## Generate and edit a plan
+
+After capturing Commerce, run:
+
+```powershell
+& $cli plan fixtures/Commerce/Commerce.sln --manifest artifacts/commerce/solution.json --phase runtime --max-batch-size 4 --out artifacts/plan-all
+& $cli plan fixtures/Commerce/Commerce.sln --target Billing --manifest artifacts/commerce/solution.json --phase runtime --max-batch-size 4 --out artifacts/plan-billing
+& $cli plan fixtures/Commerce/Clients/WcfClient/WcfClient.csproj --manifest artifacts/commerce/project.json --phase format --max-batch-size 2 --out artifacts/plan-project
+Copy-Item artifacts/plan-all/plan.json artifacts/edited-plan.json
+# Edit batch IDs, membership, or member order in artifacts/edited-plan.json.
+& $cli validate --graph artifacts/plan-all/graph.json --plan artifacts/edited-plan.json --out artifacts/reviewed-plan
+```
+
+Each run publishes a complete report into a new output directory. The editable plan contains batch membership and order. The Markdown report and CSV tables derive waves, prerequisites, risks, validation suites and downstream impact. Use the evidence IDs in the dependency and review reports to find their observations in `evidence.csv`. Planning writes capture metadata and stage timings to `run-metadata.json`.
