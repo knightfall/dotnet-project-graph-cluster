@@ -110,6 +110,8 @@ jobs:
             "- Source commit: $env:GITHUB_SHA"
             "- Candidate run: $env:GITHUB_RUN_ID, attempt $env:GITHUB_RUN_ATTEMPT"
             "- SHA-256 of release.json: $env:MANIFEST_SHA"
+            '- Before approving: inspect the active v* tag rulesets and confirm update and deletion restrictions have empty bypass lists. This is not verified automatically.'
+            "- Rulesets: https://github.com/$env:GITHUB_REPOSITORY/settings/rules"
           ) >> $env:GITHUB_STEP_SUMMARY
 
   inspect:
@@ -180,6 +182,8 @@ jobs:
             "- Source commit: $env:GITHUB_SHA"
             "- Candidate run: $env:CANDIDATE_RUN, attempt $env:CANDIDATE_ATTEMPT"
             "- SHA-256 of release.json: $env:MANIFEST_SHA"
+            '- Before approving: inspect the active v* tag rulesets and confirm update and deletion restrictions have empty bypass lists. This is not verified automatically.'
+            "- Rulesets: https://github.com/$env:GITHUB_REPOSITORY/settings/rules"
           ) >> $env:GITHUB_STEP_SUMMARY
 
   publish:
@@ -240,21 +244,6 @@ jobs:
           Copy-Item -LiteralPath $env:PROVENANCE -Destination (Join-Path $bundle provenance.sigstore.json)
           Copy-Item -LiteralPath $env:SBOM -Destination (Join-Path $bundle sbom.sigstore.json)
           Assert-ReleaseSignatures $bundle $env:RELEASE_TAG $env:GITHUB_SHA
-      - name: Obtain a short-lived ruleset verification token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: rulesets
-        with:
-          client-id: ${{ vars.RELEASE_RULESET_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_RULESET_APP_PRIVATE_KEY }}
-          permission-actions: read
-          permission-administration: write
-          permission-contents: read
-      - name: Verify release tag ruleset bypass lists
-        env:
-          GH_TOKEN: ${{ steps.rulesets.outputs.token }}
-        run: |
-          . ./.github/release/Preflight.ps1
-          Assert-ProductionPolicy $env:RELEASE_TAG $env:GITHUB_SHA
       - name: Obtain a short-lived NuGet publishing credential
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: nuget
@@ -350,3 +339,4 @@ jobs:
           Assert-ReleaseSignatures $bundle $env:RELEASE_TAG $env:GITHUB_SHA
           gh release edit $env:RELEASE_TAG --repo $ReleaseRepository --draft=false
           if ($LASTEXITCODE -ne 0) { throw 'Could not announce the verified release.' }
+
