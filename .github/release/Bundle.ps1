@@ -34,8 +34,12 @@ function Assert-PackageIdentity([string] $Path, [string] $Version, [string] $Com
         if ($null -eq $nuspec) { throw 'Package nuspec is missing.' }
         $stream = $nuspec.Open()
         try {
+            $settings = [Xml.XmlReaderSettings]::new()
+            $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+            $settings.XmlResolver = $null
+            $reader = [Xml.XmlReader]::Create($stream, $settings)
             $doc = [Xml.XmlDocument]::new()
-            $doc.Load($stream)
+            try { $doc.Load($reader) } finally { $reader.Dispose() }
         } finally { $stream.Dispose() }
         $metadata = $doc.SelectSingleNode("/*[local-name()='package']/*[local-name()='metadata']")
         $repository = $metadata.SelectSingleNode("*[local-name()='repository']")
@@ -48,7 +52,10 @@ function Assert-PackageIdentity([string] $Path, [string] $Version, [string] $Com
                 'tools/net10.0/any/net472-host/msbuild-graph-net472.exe')) {
             if ($null -eq $archive.GetEntry($entryName)) { throw "Package missing $entryName." }
         }
-        $engine = @($archive.Entries | Where-Object { $_.Name -match '^Microsoft\.Build.*\.dll$' -and $_.Name -ne 'Microsoft.Build.Locator.dll' })
+        $engine = @($archive.Entries | Where-Object {
+            ($_.Name -match '^Microsoft\.Build.*\.dll$' -and $_.Name -ne 'Microsoft.Build.Locator.dll') -or
+            $_.Name -eq 'Microsoft.NET.StringTools.dll'
+        })
         if ($engine.Count -gt 0) { throw 'Package contains an MSBuild engine runtime assembly.' }
     } finally { $archive.Dispose() }
 }

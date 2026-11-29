@@ -45,7 +45,7 @@
   <Target Name="IncludeNet472Worker" BeforeTargets="AssignTargetPaths"
           Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true'">
     <MSBuild Projects="$(WorkerProject)" Targets="GetWorkerFiles" Properties="Configuration=$(Configuration)"
-             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained">
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;NoBuild">
       <Output TaskParameter="TargetOutputs" ItemName="_Net472WorkerFiles" />
     </MSBuild>
     <ItemGroup>

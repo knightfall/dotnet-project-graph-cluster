@@ -42,10 +42,32 @@ try {
     Assert-Rejected { Assert-SamePackagePayload $original $changed } 'Published package payload differs'
     Assert-Rejected { Assert-ReleaseBundle $scratch $Tag $Commit $RunId $Attempt $ManifestDigest } "Candidate digest differs for $($files[0])."
     Copy-Item -LiteralPath $original -Destination $changed -Force
+    $version = Get-ReleaseVersion $Tag
+    Assert-PackageIdentity $changed $version $Commit
+    $archive = [IO.Compression.ZipFile]::Open($changed, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $name = "$ReleasePackageId.nuspec"
+        $entry = $archive.GetEntry($name)
+        $reader = [IO.StreamReader]::new($entry.Open())
+        try { $nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        $entry.Delete()
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
+        try {
+            $writer.Write('<!DOCTYPE package [<!ELEMENT package ANY>]>')
+            $writer.Write(($nuspec -replace '\A<\?xml[^?]*\?>', ''))
+        } finally { $writer.Dispose() }
+    } finally { $archive.Dispose() }
+    try {
+        Assert-PackageIdentity $changed $version $Commit
+        throw 'Package identity check accepted a DTD in the nuspec.'
+    } catch {
+        if ($_.Exception.GetBaseException() -isnot [Xml.XmlException]) { throw }
+    }
+    Copy-Item -LiteralPath $original -Destination $changed -Force
     Add-Content -LiteralPath (Join-Path $scratch 'package.spdx.json') -Value 'changed'
     Assert-Rejected { Assert-ReleaseBundle $scratch $Tag $Commit $RunId $Attempt $ManifestDigest } 'Candidate digest differs for package.spdx.json.'
     Copy-Item -LiteralPath (Join-Path $Bundle 'package.spdx.json') -Destination $scratch -Force
     $null = New-Item -ItemType File -Path (Join-Path $scratch 'unexpected.txt')
     Assert-Rejected { Assert-ReleaseBundle $scratch $Tag $Commit $RunId $Attempt $ManifestDigest } 'Unexpected release bundle contents.'
 } finally { [IO.Directory]::Delete($scratch, $true) }
-Write-Host 'Verified package, source and SBOM round trip. Rejected tampered manifest, package, SBOM, and unexpected bundle entry.'
+Write-Host 'Verified package, source and SBOM round trip. Rejected a nuspec DTD, tampered manifest, package, SBOM, and unexpected bundle entry.'

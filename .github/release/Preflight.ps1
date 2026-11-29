@@ -20,7 +20,7 @@ function Assert-ReleaseTag([string] $Tag, [string] $Commit) {
     }
 }
 
-function Assert-ProductionPolicy([string] $Tag, [string] $Commit) {
+function Assert-ProductionPolicy([string] $Tag, [string] $Commit, [switch] $PublicChecksOnly) {
     if ($env:GITHUB_REPOSITORY -cne $ReleaseRepository -or $env:GITHUB_REF -cne 'refs/heads/main' -or
         $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch') {
         throw 'Production can only be dispatched from the canonical main branch.'
@@ -41,13 +41,25 @@ function Assert-ProductionPolicy([string] $Tag, [string] $Commit) {
     foreach ($summary in $rulesets) {
         if ($summary.target -ne 'tag' -or $summary.enforcement -ne 'active') { continue }
         $rule = Invoke-ReleaseGitHub "repos/$ReleaseRepository/rulesets/$($summary.id)"
+        if ($rule.target -ne 'tag' -or $rule.enforcement -ne 'active') { continue }
         $names = $rule.conditions.ref_name
         if ($null -eq $names -or @($names.exclude).Count -ne 0 -or
             ('refs/tags/v*' -cnotin $names.include -and '~ALL' -cnotin $names.include)) { continue }
-        foreach ($entry in $rule.rules) { $null = $ruleTypes.Add($entry.type) }
+        # GitHub omits bypass_actors for callers without write access to the ruleset.
+        $noBypass = $rule.Contains('bypass_actors') -and $rule.bypass_actors -is [array] -and $rule.bypass_actors.Count -eq 0
+        foreach ($entry in $rule.rules) {
+            if ($PublicChecksOnly -or $entry.type -ceq 'creation' -or $noBypass) {
+                $null = $ruleTypes.Add($entry.type)
+            }
+        }
     }
     foreach ($ruleType in 'creation', 'update', 'deletion') {
-        if (!$ruleTypes.Contains($ruleType)) { throw "Active v* release tag rules must restrict $ruleType." }
+        if (!$ruleTypes.Contains($ruleType)) {
+            if (!$PublicChecksOnly -and $ruleType -cne 'creation') {
+                throw "An active v* tag ruleset must enforce $ruleType with a visible, empty bypass actor list."
+            }
+            throw "Active v* release tag rules must restrict $ruleType."
+        }
     }
 
     $runs = (Invoke-ReleaseGitHub "repos/$ReleaseRepository/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$Commit&per_page=25").workflow_runs

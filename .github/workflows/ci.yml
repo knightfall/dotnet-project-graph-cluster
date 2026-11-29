@@ -23,10 +23,10 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-      - run: dotnet restore --locked-mode
+      - run: dotnet restore --locked-mode -p:NuGetAuditMode=all '-warnaserror:NU1900;NU1902;NU1903;NU1904;NU1905'
       - run: dotnet test -c Release --no-restore --disable-build-servers --logger 'console;verbosity=normal' --blame-hang-timeout 3m --blame-hang-dump-type none
       - run: node --test tests/report/model.test.cjs
-      - run: dotnet pack src/GraphCli/GraphCli.csproj -c Release --no-restore -o artifacts/nupkg
+      - run: dotnet pack src/GraphCli/GraphCli.csproj -c Release --no-build --no-restore -o artifacts/nupkg
       - name: Smoke test the packed tool
         shell: pwsh
         run: |

@@ -90,9 +90,10 @@ namespace GraphCli.Tests
             Required(ToolFolder + PackageId + ".dll");
             Required(ToolFolder + "net472-host/msbuild-graph-net472.exe");
             Required(ToolFolder + "net472-host/msbuild-graph-net472.exe.config");
-            var unexpected = archive.Entries.Where(entry => entry.Name.StartsWith("Microsoft.Build", StringComparison.OrdinalIgnoreCase) &&
+            var unexpected = archive.Entries.Where(entry => (entry.Name.StartsWith("Microsoft.Build", StringComparison.OrdinalIgnoreCase) &&
                 entry.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
-                !entry.Name.Equals("Microsoft.Build.Locator.dll", StringComparison.OrdinalIgnoreCase)).ToArray();
+                !entry.Name.Equals("Microsoft.Build.Locator.dll", StringComparison.OrdinalIgnoreCase)) ||
+                entry.Name.Equals("Microsoft.NET.StringTools.dll", StringComparison.OrdinalIgnoreCase)).ToArray();
             Assert.AreEqual(0, unexpected.Length, string.Join(", ", unexpected.Select(entry => entry.FullName)));
             Assert.IsFalse(archive.Entries.Any(entry => entry.FullName.StartsWith(ToolFolder, StringComparison.Ordinal) &&
                 entry.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && entry.Name != "DotnetToolSettings.xml"));
