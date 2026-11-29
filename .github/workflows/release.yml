@@ -185,6 +185,7 @@ jobs:
   publish:
     name: Sign and publish the verified package
     needs: inspect
+    if: ${{ !cancelled() && needs.inspect.result == 'success' }}
     runs-on: windows-latest
     timeout-minutes: 15
     environment: production
@@ -270,6 +271,7 @@ jobs:
   verify:
     name: Verify published package (${{ matrix.registry }})
     needs: [inspect, publish]
+    if: ${{ !cancelled() && needs.inspect.result == 'success' && needs.publish.result == 'success' }}
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
@@ -321,6 +323,7 @@ jobs:
   announce:
     name: Verify and announce the GitHub release
     needs: [inspect, verify]
+    if: ${{ !cancelled() && needs.inspect.result == 'success' && needs.verify.result == 'success' }}
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:

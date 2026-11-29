@@ -26,6 +26,8 @@ jobs:
       - run: dotnet restore --locked-mode -p:NuGetAuditMode=all '-warnaserror:NU1900;NU1902;NU1903;NU1904;NU1905'
       - run: dotnet test -c Release --no-restore --disable-build-servers --logger 'console;verbosity=normal' --blame-hang-timeout 3m --blame-hang-dump-type none
       - run: node --test tests/report/model.test.cjs
+      - name: Rebuild the stable CLI after the prerelease packaging test
+        run: dotnet build -c Release --no-restore
       - run: dotnet pack src/GraphCli/GraphCli.csproj -c Release --no-build --no-restore -o artifacts/nupkg
       - name: Smoke test the packed tool
         shell: pwsh
