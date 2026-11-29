@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json.Linq;
 
@@ -90,6 +91,75 @@ namespace GraphCli.Tests
                 return file;
             }).ToArray();
             CollectionAssert.AreEqual(paths.Take(3).ToArray(), CaptureRunner.PackageReferenceProjects(paths).ToArray());
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        public void ExecutableSearchIgnoresLocalRelativeAndRemotePathEntries()
+        {
+            var cwd = Environment.CurrentDirectory;
+            var previousPath = Environment.GetEnvironmentVariable("PATH");
+            var filename = Path.DirectorySeparatorChar == '\\' ? "git.exe" : "git";
+            var trusted = Directory.CreateDirectory(Path.Combine(root, "trusted")).FullName;
+            var path = Path.Combine(trusted, filename);
+            File.WriteAllText(Path.Combine(root, filename), "working directory sentinel");
+            File.WriteAllText(path, "trusted directory sentinel");
+            Directory.CreateDirectory(Path.Combine(root, ".git"));
+            try
+            {
+                Environment.CurrentDirectory = root;
+                var entries = new List<string> { "", "\"\"", "  \"  \"  ", ".", @"\\nonexistent.invalid\share", "//nonexistent.invalid/share" };
+                if (Path.DirectorySeparatorChar == '\\')
+                {
+                    entries.Add(Path.GetPathRoot(root).Substring(0, 2) + ".");
+                    entries.Add(root.Substring(2));
+                    entries.Add(root + "|invalid");
+                }
+                var unsafePath = string.Join(Path.PathSeparator.ToString(), entries);
+                Environment.SetEnvironmentVariable("PATH", unsafePath);
+                Assert.IsNull(CaptureRunner.FindExecutable("git"));
+                Assert.IsNull(CaptureRunner.GitRevision(root));
+                StringAssert.Contains(BuildEvidence.SourceMismatch(root, Path.Combine(root, "App.csproj"), new string('a', 40)),
+                    "Git was not found on PATH.");
+
+                Environment.SetEnvironmentVariable("PATH", unsafePath + Path.PathSeparator + " \"" + trusted + "\" ");
+                Assert.AreEqual(path, CaptureRunner.FindExecutable("git"));
+            }
+            finally
+            {
+                Environment.CurrentDirectory = cwd;
+                Environment.SetEnvironmentVariable("PATH", previousPath);
+            }
+        }
+
+        [TestMethod]
+        public void ProjectDiscoverySkipsRootedAndMalformedReferences()
+        {
+            var app = Directory.CreateDirectory(Path.Combine(root, "App")).FullName;
+            var project = Path.Combine(app, "App.csproj");
+            var local = Path.Combine(root, "Dependency.csproj");
+            File.WriteAllText(local, "<Project />");
+            var includes = new[] { @"..\Dependency.csproj", @"\\nonexistent.invalid\share\evil.csproj",
+                "//nonexistent.invalid/share/evil.csproj", @"\\?\C:\evil.csproj", @"\\.\C:\evil.csproj",
+                @"C:evil.csproj", Path.Combine(root, "Absolute.csproj"), "invalid|<name>.csproj" };
+            new XElement("Project", new XElement("ItemGroup", includes.Select(include =>
+                new XElement("ProjectReference", new XAttribute("Include", include))))).Save(project);
+
+            CollectionAssert.AreEqual(new[] { project, local }, CaptureRunner.ReferencedProjects(new[] { project }).ToArray());
+        }
+
+        [TestMethod]
+        public void PackageReferenceDiscoveryContinuesAfterUnreadableProjects()
+        {
+            var malformed = Path.Combine(root, "Malformed.csproj");
+            var dtd = Path.Combine(root, "Dtd.csproj");
+            var valid = Path.Combine(root, "Valid.csproj");
+            File.WriteAllText(malformed, "<Project><ItemGroup>");
+            File.WriteAllText(dtd, "<!DOCTYPE Project [<!ELEMENT Project ANY>]><Project Sdk='Microsoft.NET.Sdk' />");
+            File.WriteAllText(valid, "<Project><ItemGroup><PackageReference Include='Fixture' /></ItemGroup></Project>");
+            var projects = new[] { malformed, dtd, Path.Combine(root, "Missing.csproj"), valid };
+
+            CollectionAssert.AreEqual(new[] { valid }, CaptureRunner.PackageReferenceProjects(projects).ToArray());
         }
 
         [TestMethod]

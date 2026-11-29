@@ -175,7 +175,13 @@ namespace GraphCli
             }
             Line("Global");
             Line("\tGlobalSection(SolutionConfigurationPlatforms) = preSolution");
-            foreach (var configuration in original.Configurations) Line($"\t\t{configuration.FullName} = {configuration.FullName}");
+            foreach (var configuration in original.Configurations)
+            {
+                var expected = ClassicConfiguration(configuration.ConfigurationName, configuration.PlatformName);
+                if (!StringComparer.Ordinal.Equals(configuration.FullName, expected))
+                    throw new InvalidDataException("A solution configuration has a full name that cannot be represented in a .sln file.");
+                Line($"\t\t{configuration.FullName} = {configuration.FullName}");
+            }
             Line("\tEndGlobalSection");
             Line("\tGlobalSection(ProjectConfigurationPlatforms) = postSolution");
             foreach (var row in projects.SelectMany(p => original.ProjectConfigurations(p.Project)).OrderBy(x => x, StringComparer.Ordinal))
@@ -195,6 +201,14 @@ namespace GraphCli
             }
             Line("EndGlobal");
             File.WriteAllText(file, text.ToString(), new UTF8Encoding(true));
+        }
+
+        private static string ClassicConfiguration(string configuration, string platform)
+        {
+            var invalid = new[] { '\r', '\n', '|', '"', '=' };
+            if (configuration.IndexOfAny(invalid) >= 0 || platform.IndexOfAny(invalid) >= 0)
+                throw new InvalidDataException("A configuration or platform name cannot be represented in a .sln file.");
+            return configuration + "|" + platform;
         }
 
         private static void WriteSlnx(string file, OriginalSolution original, SplitProject[] projects, ProjectInSolution[] folders)
@@ -333,7 +347,8 @@ namespace GraphCli
                 {
                     var (name, platform) = AddedConfiguration(project.Id, configuration.ConfigurationName, configuration.PlatformName);
                     var prefix = $"{project.Guid}.{configuration.FullName}";
-                    return new[] { $"{prefix}.ActiveCfg = {name}|{platform}", $"{prefix}.Build.0 = {name}|{platform}" };
+                    var mapping = ClassicConfiguration(name, platform);
+                    return new[] { $"{prefix}.ActiveCfg = {mapping}", $"{prefix}.Build.0 = {mapping}" };
                 });
             }
 
