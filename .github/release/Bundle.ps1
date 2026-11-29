@@ -193,7 +193,7 @@ function Assert-ReleaseSignatures([string] $Bundle, [string] $Tag, [string] $Com
     $files = Get-ReleaseFileNames $version
     $cases = @(
         @{ File = 'provenance.sigstore.json'; Predicate = 'https://slsa.dev/provenance/v1'; Subjects = $files + 'release.json' },
-        @{ File = 'sbom.sigstore.json'; Predicate = 'https://spdx.dev/Document'; Subjects = @($files[0]) }
+        @{ File = 'sbom.sigstore.json'; Predicate = 'https://spdx.dev/Document/v2.2'; Subjects = @($files[0]) }
     )
     foreach ($case in $cases) {
         $verify = @('attestation', 'verify', (Join-Path $Bundle $files[0]), '--repo', $ReleaseRepository,
