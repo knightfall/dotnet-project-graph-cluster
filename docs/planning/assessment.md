@@ -1,6 +1,6 @@
 # Assessment of the migration planning proposals
 
-Start with one C# CLI that produces a project inventory, a dependency table, and a wave report in CSV or Markdown. Keep MSBuild evaluation and build logs as complementary inputs. Defer the database, interactive dashboard, and automated clustering until the team identifies a planning question the reports cannot answer.
+Make automated clustering the first deliverable. A single C# CLI should use MSBuild evaluation and build logs to propose small modernisation batches and export them to CSV or Markdown. Include the project inventory and dependency evidence so the team can check and adjust the plan. A database and dashboard are outside the scope of this milestone.
 
 This assessment covers the [initial proposal](initial-proposal.md) and [architecture review](review-and-suggestions.md) at commit `f039515`. The branch contains planning documents only. Actual dependency coverage, wave assignments, and implementation effort still need validation against the target solution.
 
@@ -14,7 +14,9 @@ Record what each dependency establishes. A solution-level dependency can impose 
 
 Compute waves from confirmed build-order constraints for each configuration. Wave 0 means a project has no known build prerequisites within the covered graph. Use downstream impact, test coverage, and blockers to choose a migration pilot. Report cycles with the participating projects, edge types, and evidence so a maintainer can distinguish a build cycle from a binary or runtime coupling issue.
 
-Let owners select domain batches from the wave report. Preserve direct references in the inventory even if a diagram hides transitive paths for readability. A sorted table is sufficient for the first planning session.
+Use a configurable maximum number of projects per batch. Start a batch with a project whose prerequisites are already scheduled. Grow it one project at a time, considering only projects whose prerequisites are in earlier batches or already in the current batch. Prefer projects in the same module, such as a library and its tests, using direct references and repository paths as evidence. Break ties by project path for repeatable output. Close the batch early when no related project is ready. A shared library can form a batch of one if its consumers belong to unrelated features.
+
+For each batch, list its projects in build order, the reason for grouping them, prerequisite batches, and known migration blockers. List projects affected by cycles or gaps in dependency evidence for review when their order cannot be established. Owners can split or regroup a proposed batch and recheck the same size and ordering constraints. Preserve direct references in the inventory even if a diagram hides transitive paths for readability.
 
 Compare new direct dependencies in CI with a versioned migration plan. If CI derives both the waves and the check from the changed graph, adding a dependency can move its consumer to a later wave and still pass. Fail on a specific ordering or target-framework compatibility violation. A legacy label alone is insufficient during multi-targeting.
 
@@ -28,4 +30,6 @@ Defer the proposed 200–300 line estimate until a prototype handles representat
 
 ## First milestone
 
-Generate the inventory and dependency table from the real solution and its CI builds. Ask a maintainer to trace a conditional reference, a solution-only dependency, and a DLL reference wherever those cases exist. Each trace should identify the consumer, configuration, and evidence for the reported relationship. Once the team can account for missing projects and ambiguous matches, use the wave report to select the first migration batch.
+Generate a batch plan from a real solution and its CI builds. Verify that every in-scope project appears exactly once in a batch or the review list, every batch meets the configured size limit, and every confirmed prerequisite of a scheduled project appears earlier in the same batch or in a prerequisite batch. Repeating the run on identical inputs should produce identical batches.
+
+Ask a maintainer to trace a conditional reference, a solution-only dependency, and a DLL reference wherever those cases exist. Then review the first proposed batch as a unit of work. The team should be able to name the change, identify the tests that validate it, and explain how downstream consumers can keep building while the next batch waits.
