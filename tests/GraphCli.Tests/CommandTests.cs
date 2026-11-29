@@ -32,6 +32,10 @@ namespace GraphCli.Tests
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
+            // Persistent build servers can keep a captured stdout/stderr pipe open after the command exits.
+            start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+            start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            start.Environment["UseSharedCompilation"] = "false";
             configure?.Invoke(start);
             using (var process = Process.Start(start))
             {
@@ -39,10 +43,11 @@ namespace GraphCli.Tests
                 var stderr = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(60000))
                 {
-                    process.Kill();
+                    process.Kill(entireProcessTree: true);
                     Assert.Fail("Timed out: " + arguments);
                 }
-                Task.WaitAll(stdout, stderr);
+                if (!Task.WaitAll(new Task[] { stdout, stderr }, TimeSpan.FromSeconds(10)))
+                    Assert.Fail("Child process output did not close: " + arguments);
                 var output = stdout.Result + stderr.Result;
                 Assert.AreEqual(expectedExit, process.ExitCode, output);
                 return stdoutOnly ? stdout.Result : output;

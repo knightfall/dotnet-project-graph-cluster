@@ -19,6 +19,7 @@ concurrency:
 jobs:
   publish:
     runs-on: windows-latest
+    timeout-minutes: 20
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -37,7 +38,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test -c Release
+      - run: dotnet test -c Release --disable-build-servers --logger 'console;verbosity=normal' --blame-hang-timeout 3m --blame-hang-dump-type none
       - run: node --test tests/report/model.test.cjs
       - name: Pack the release version
         shell: pwsh
