@@ -131,13 +131,12 @@ namespace GraphCli.Tests
 
         private static void RegisterParser()
         {
-            var msbuild = Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH");
-            var visualStudio = Environment.GetEnvironmentVariable("VisualStudioVersion");
-            try { Toolset.Register(); }
+            var original = new[] { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath" }
+                .ToDictionary(name => name, Environment.GetEnvironmentVariable);
+            try { Toolset.RegisterSdk(); }
             finally
             {
-                Environment.SetEnvironmentVariable("MSBUILD_EXE_PATH", msbuild);
-                Environment.SetEnvironmentVariable("VisualStudioVersion", visualStudio);
+                foreach (var pair in original) Environment.SetEnvironmentVariable(pair.Key, pair.Value);
             }
         }
 

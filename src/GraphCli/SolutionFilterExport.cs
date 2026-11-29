@@ -139,7 +139,7 @@ namespace GraphCli
 
         internal static string RelativePath(string directory, string file)
         {
-            var from = new Uri(Path.GetFullPath(directory).TrimEnd('\\', '/') + "\\");
+            var from = new Uri(ProjectPaths.RootPrefix(directory));
             var to = new Uri(Path.GetFullPath(file));
             if (!StringComparer.OrdinalIgnoreCase.Equals(Path.GetPathRoot(from.LocalPath), Path.GetPathRoot(to.LocalPath)))
                 return to.LocalPath;

@@ -58,9 +58,10 @@ namespace GraphCli
         public string Remap(string value)
         {
             if (string.IsNullOrEmpty(OriginalRoot) || string.IsNullOrEmpty(value)) return value;
-            var prefix = OriginalRoot.TrimEnd('\\', '/') + "\\";
-            return value.Replace('/', '\\').StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                ? Path.Combine(Root, value.Substring(prefix.Length)) : value;
+            var prefix = OriginalRoot.TrimEnd('\\', '/').Replace('\\', '/') + "/";
+            if (!value.Replace('\\', '/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return value;
+            return Path.Combine(Root, value.Substring(prefix.Length).Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar));
         }
     }
 

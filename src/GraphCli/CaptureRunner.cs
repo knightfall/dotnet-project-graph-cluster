@@ -117,8 +117,7 @@ namespace GraphCli
         public string Run(string destination)
         {
             directory = ReportExport.NewDestination(destination);
-            // The .NET Framework CLI uses the installed MSBuild assemblies for solution and binlog metadata.
-            Toolset.Register();
+            Toolset.RegisterSdk(Path.GetDirectoryName(entry));
             var revision = imports.Length == 0 ? GitRevision(root) : null;
             if (revision != null && BuildEvidence.SourceMismatch(root, entry, revision, entireCheckout: true) != null)
                 revision = null;
@@ -140,7 +139,7 @@ namespace GraphCli
         {
             var solution = IsSolution ? SolutionFile.Parse(entry) : null;
             var selected = solution != null && options.ContainsKey("--target")
-                ? Toolset.FindTargets(solution, root, Values("--target")) : Array.Empty<string>();
+                ? Toolset.FindTargetsInSolution(solution, root, Values("--target")) : Array.Empty<string>();
             var targetProjects = solution?.ProjectsInOrder.Where(p => p.RelativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
                 && selected.Contains(ProjectPaths.Id(root, p.AbsolutePath))).ToArray() ?? Array.Empty<ProjectInSolution>();
             var relevant = RelevantProjects(entry, solution, targetProjects).ToArray();
@@ -350,10 +349,14 @@ namespace GraphCli
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static IEnumerable<string> RelevantProjects(string input, SolutionFile solution, ProjectInSolution[] targets)
         {
-            var queue = new Queue<string>();
-            if (solution == null) queue.Enqueue(input);
-            else foreach (var project in SolutionPrerequisites(solution, targets.Length == 0 ? solution.ProjectsInOrder : targets))
-                queue.Enqueue(project.AbsolutePath);
+            var projects = solution == null ? new[] { input } :
+                SolutionPrerequisites(solution, targets.Length == 0 ? solution.ProjectsInOrder : targets).Select(p => p.AbsolutePath);
+            return ReferencedProjects(projects);
+        }
+
+        internal static IEnumerable<string> ReferencedProjects(IEnumerable<string> projects)
+        {
+            var queue = new Queue<string>(projects);
             var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             while (queue.Count > 0)
             {
@@ -412,7 +415,7 @@ namespace GraphCli
         {
             if (path != null) return new BuildHost("msbuild", RequireExecutable(path, "--msbuild"));
             var instance = Toolset.FindVisualStudio();
-            return new BuildHost("msbuild", Toolset.VisualStudioExecutable(instance))
+            return new BuildHost("msbuild", instance.Executable)
             {
                 Instance = instance.Name, InstanceVersion = instance.Version.ToString()
             };
@@ -509,11 +512,7 @@ namespace GraphCli
                 WorkingDirectory = Path.GetDirectoryName(entry), UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
-            if (host.Kind == "dotnet")
-            {
-                start.EnvironmentVariables.Remove("MSBUILD_EXE_PATH");
-                start.EnvironmentVariables.Remove("VisualStudioVersion");
-            }
+            Toolset.RestoreChildEnvironment(start);
             var timer = Stopwatch.StartNew();
             using (var process = Process.Start(start))
             {

@@ -4,18 +4,18 @@ This Windows x64 command-line tool plans modernisation work from MSBuild evidenc
 
 ## Build and test locally
 
-Install a .NET SDK and Visual Studio 2022 17.14 or newer, or the corresponding Build Tools. Include MSBuild, the Web development build tools (the ASP.NET and web development workload in Visual Studio), and the .NET Framework 4.8 targeting pack for building classic applications. NuGet can supply the CLI compiler's reference assemblies. Use an SDK compatible with the selected full-framework MSBuild for SDK-style *evaluation*. See [Microsoft's SDK compatibility table](https://learn.microsoft.com/en-us/dotnet/core/porting/versioning-sdk-msbuild-vs).
+Install the .NET 10 SDK to build the CLI and analyze SDK-style projects. Windows builds bundle an x64 .NET Framework 4.7.2 evaluation worker for classic projects. To evaluate and build legacy solutions, install Visual Studio 2022 17.14 or newer or compatible Build Tools with MSBuild, the Web development build tools, and the targeting packs for your projects. The full fixture suite uses both evaluation hosts. See [Microsoft's SDK compatibility table](https://learn.microsoft.com/en-us/dotnet/core/porting/versioning-sdk-msbuild-vs).
 
 ```powershell
 dotnet restore
 dotnet test -c Release --no-restore
-$cli = ".\src\GraphCli\bin\Release\net48\msbuild-graph.exe"
+$cli = (Resolve-Path ./src/GraphCli/bin/Release/net10.0/msbuild-graph.exe).Path
 & $cli --help
 & $cli probe tests/host/Web/Common.csproj tests/host/Sdk/Common.csproj
 & $cli probe tests/host/Broken.csproj
 ```
 
-The probe prints the selected installation, MSBuild executable and version, evaluated imports, SDK version and compile items with their defining import. The last command intentionally fails with exit 2. Set `GRAPH_VS_INSTANCE` to an installed Visual Studio root to select it. Default discovery prefers VS 2022. To pin the SDK in the isolated smoke fixture, set `GRAPH_TEST_SDK_VERSION` to an installed compatible SDK version before running the tests. Production evaluation uses the source tree's SDK resolution.
+The probe prints the evaluation host, MSBuild version, evaluated imports, SDK version and compile items with their defining import. The last command intentionally fails with exit 2. Use `--eval-host dotnet` to evaluate SDK-style projects in-process, or `--eval-host msbuild` to use the bundled Windows worker. Auto selects the host from the relevant projects and the capture. Set `GRAPH_VS_INSTANCE` to select an installed Visual Studio root, or pass `--msbuild` for a specific desktop executable. To pin the SDK in the isolated smoke fixture, set `GRAPH_TEST_SDK_VERSION` to an installed compatible SDK version. Production evaluation uses the source tree's SDK resolution.
 
 ## File contract
 

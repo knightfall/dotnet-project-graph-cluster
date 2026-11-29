@@ -239,8 +239,7 @@ namespace GraphCli
         private string Label(string path)
         {
             if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path)) return path;
-            var prefix = input.Root.TrimEnd('\\') + "\\";
-            return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? ProjectPaths.Id(input.Root, path) : path.Replace('\\', '/');
+            return ProjectPaths.IsUnderRoot(input.Root, path) ? ProjectPaths.Id(input.Root, path) : path.Replace('\\', '/');
         }
 
         private void Recover(CaptureSelection capture, ProjectCollection collection)

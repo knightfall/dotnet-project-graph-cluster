@@ -41,8 +41,7 @@ namespace GraphCli
 
         public string Label(string path)
         {
-            var prefix = input.Root.TrimEnd('\\') + "\\";
-            return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            return ProjectPaths.IsUnderRoot(input.Root, path)
                 ? ProjectPaths.Id(input.Root, path) : path.Replace('\\', '/');
         }
 

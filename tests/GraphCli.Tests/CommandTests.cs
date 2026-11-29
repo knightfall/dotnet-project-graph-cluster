@@ -20,9 +20,10 @@ namespace GraphCli.Tests
             return RunProgram(executable, expectedExit, arguments, workingDirectory, stdoutOnly);
         }
 
-        internal static string RunProgram(string executable, int expectedExit, string arguments, string workingDirectory, bool stdoutOnly = false)
+        internal static string RunProgram(string executable, int expectedExit, string arguments, string workingDirectory, bool stdoutOnly = false,
+            Action<ProcessStartInfo> configure = null)
         {
-            using (var process = Process.Start(new ProcessStartInfo(executable, arguments)
+            var start = new ProcessStartInfo(executable, arguments)
             {
                 WorkingDirectory = workingDirectory ?? Root,
                 UseShellExecute = false,
@@ -30,7 +31,9 @@ namespace GraphCli.Tests
                 RedirectStandardOutput = true,
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
-            }))
+            };
+            configure?.Invoke(start);
+            using (var process = Process.Start(start))
             {
                 var stdout = process.StandardOutput.ReadToEndAsync();
                 var stderr = process.StandardError.ReadToEndAsync();
@@ -179,7 +182,7 @@ EndGlobal");
         }
 
         [TestMethod]
-        public void EvaluatesWebAndSdkImportsInOneProcess()
+        public void EvaluatesMixedWebAndSdkInputsInDesktopWorker()
         {
             // Optional local SDK pin for machines with side-by-side SDKs.
             var folder = Path.Combine(Path.GetTempPath(), "graph-probe-" + Guid.NewGuid());
@@ -201,6 +204,7 @@ EndGlobal");
                         "{\"sdk\":{\"version\":\"" + sdk + "\",\"rollForward\":\"disable\"}}");
                 }
                 var output = Run(0, @"probe Web\Common.csproj Sdk\Common.csproj", folder);
+                StringAssert.Contains(output, "net472-host");
                 StringAssert.Contains(output, "x64");
                 StringAssert.Contains(output, @"WebApplications\Microsoft.WebApplication.targets");
                 StringAssert.Contains(output, "Compile Marker.cs from");
