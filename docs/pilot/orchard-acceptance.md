@@ -86,19 +86,27 @@ All three are wave-zero singletons with no prerequisite batches. Greedy selected
 
 | Batch and member | Proposed one-PR change | Merge-time checks | Known consumers |
 | --- | --- | --- | --- |
-| **B001 · NHibernate.Linq** | Modernise the query provider in isolation while preserving the API and assembly identity used by Orchard.Framework. Investigate its System.ServiceModel reference during the port. | Rebuild Orchard.Framework and the full solution. **Suggested** runtime checks include a representative persisted query, LINQ translation and enumeration against the supported NHibernate version. The graph has no directly referring test suite. | Orchard.Framework is the direct consumer, with 82 known downstream projects across the solution. |
-| **B002 · Orchard command-line tool** | Modernise the command tool while preserving argument parsing, command dispatch and its external invocation contract. Review its System.Web dependency. | Run the command parser suite in `src/Tools/Orchard.Tests` and command-driven Orchard.Specs scenarios. Smoke-test command launch and dispatch against a running test site. | Orchard.Specs, Tools/Orchard.Tests and Orchard.Web are direct consumers. Four projects are downstream. |
+| **B001 · NHibernate.Linq** | Modernise the query provider in isolation while preserving the API and assembly identity used by Orchard.Framework. Investigate its System.ServiceModel reference during the port. | Rebuild Orchard.Framework and the full solution. Run `Orchard.Tests.LinqToNHibernateTests` through Orchard.Framework to check LINQ translation and enumeration against persisted data. | Orchard.Framework is the direct consumer, with 82 known downstream projects across the solution. |
+| **B002 · Orchard command-line tool** | Modernise the command tool while preserving argument parsing, command dispatch and its external invocation contract. Review its System.Web dependency. | Run the command parser suite in `src/Tools/Orchard.Tests`, check usage output, and exercise command dispatch with the Orchard.Specs tenant-listing scenario. | Orchard.Specs, Tools/Orchard.Tests and Orchard.Web are direct consumers. Four projects are downstream. |
 | **B003 · Orchard.Profile** | Modernise the profiling harness and preserve the existing site request and authentication workflows. The project carries a System.Web reference. | Run the profile suite against a configured local site. Check the warmup, admin and blog request scenarios, and confirm Orchard.Web still builds in the solution. | Orchard.Web consumes the ordering constraint. Three projects are downstream. |
 
 For each batch, record **accept**, **split** or **regroup**, the reason, and what establishes that its consumers can keep building.
 
-The pinned B002 command tool printed usage and returned 0. All 13 parser tests passed using the restored NUnit 2.7.1 runner's .NET 4 agent. The runner's default single-process runtime is .NET 3.5 and cannot load the .NET Framework 4.8 test assembly. The Orchard.Specs tenant-listing scenario and the Orchard.Profile scenarios still require a configured site. B001's representative query remains a proposed runtime check.
+The B001 LINQ fixture passed on the pinned build. It persisted three records in SQL Server Compact, filtered for two names, and checked both the count and enumerated results. The test reaches NHibernate.Linq through Orchard.Framework, so it is absent from the graph's direct-test suggestions.
+
+The pinned B002 command tool printed usage and returned 0. All 13 parser tests passed. Orchard.Specs installed a temporary ASP.NET site, added a tenant, and verified that `tenant list` printed the expected tenant and request host. These tests used the restored NUnit 2.7.1 runner's .NET 4 agent. Its default single-process runtime is .NET 3.5 and cannot load the .NET Framework 4.8 test assemblies. Repeat these baseline checks after the proposed changes.
+
+The Orchard.Profile scenarios remain unverified. The pinned `src/Orchard.Profile/Readme.txt` requires a seeded profiling site on localhost port 80 and a separate test database. Its client reads HTTP error responses as part of the load run, so verify status codes and successful sign-in explicitly when checking B003.
 
 ```powershell
-& "$orchard/src/Tools/Orchard/bin/Release/Orchard.exe" '/?'
-& "$orchard/src/packages/NUnit.Runners.2.7.1/tools/nunit-console.exe" `
-    "$orchard/src/Tools/Orchard.Tests/bin/Release/Orchard.Tests.dll" `
-    /nologo /noshadow /nothread /framework:net-4.0 "/result:$out/orchard-command-parser-tests.xml"
+$pilotRoot = (Resolve-Path $orchard).Path
+& "$pilotRoot/src/Tools/Orchard/bin/Release/Orchard.exe" '/?'
+$nunit = "$pilotRoot/src/packages/NUnit.Runners.2.7.1/tools/nunit-console.exe"
+$flags = @('/nologo', '/noshadow', '/nothread', '/framework:net-4.0')
+$work = (Resolve-Path $out).Path
+& $nunit "$pilotRoot/src/Tools/Orchard.Tests/bin/Release/Orchard.Tests.dll" @flags "/work:$work" "/result:$work/orchard-command-parser-tests.xml"
+& $nunit "$pilotRoot/src/Orchard.Tests/bin/Release/Orchard.Framework.Tests.dll" @flags "/work:$work" "/result:$work/orchard-nhibernate-tests.xml" /run:Orchard.Tests.LinqToNHibernateTests
+& $nunit "$pilotRoot/src/Orchard.Specs/bin/Release/Orchard.Specs.dll" @flags "/work:$work" "/result:$work/orchard-tenant-command-spec.xml" /run:Orchard.Specs.Tests.MultipleTenantManagementFeature.ListingTenantsFromCommandLine
 ```
 
 ## Candidate baseline files
