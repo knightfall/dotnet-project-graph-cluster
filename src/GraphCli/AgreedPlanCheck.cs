@@ -27,7 +27,7 @@ namespace GraphCli
         {
             var result = new AgreementResult();
             if (baseline.Phase != candidate.Phase || baseline.Cap != candidate.Cap ||
-                !SameScopeDefinition(accepted,proposed))
+                !SameScopeDefinition(accepted, proposed, baseline, candidate))
                 result.Review.Add("The candidate changes the agreed phase, batch cap, scope or entry point.");
 
             CompareIds("inventory", baseline.Graph.Nodes, candidate.Graph.Nodes, result);
@@ -162,11 +162,11 @@ namespace GraphCli
             $"Constraint '{edge.Prerequisite}' → '{edge.Consumer}' in {edge.Context}. Evidence: " +
             (edge.Evidence.Count == 0 ? "hard edge in graph." : string.Join(", ", edge.Evidence) + ".");
 
-        private static bool SameScopeDefinition(JObject accepted, JObject candidate)
+        private static bool SameScopeDefinition(JObject accepted, JObject proposed, PlanGraph baseline, PlanGraph candidate)
         {
-            foreach (var descriptor in new[] { "mode", "entryPoint", "target" })
-                if ((string)accepted["scope"][descriptor] != (string)candidate["scope"][descriptor]) return false;
-            return true;
+            foreach (var descriptor in new[] { "mode", "entryPoint" })
+                if ((string)accepted["scope"][descriptor] != (string)proposed["scope"][descriptor]) return false;
+            return baseline.Targets.SequenceEqual(candidate.Targets, StringComparer.Ordinal);
         }
 
         private static void CompareIds(string area, IEnumerable<string> accepted, IEnumerable<string> candidate, AgreementResult result)

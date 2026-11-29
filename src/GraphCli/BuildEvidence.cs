@@ -40,6 +40,7 @@ namespace GraphCli
         public string Selection, Status, Detail;
         public long Bytes;
         public double ParseSeconds;
+        internal readonly HashSet<string> ErrorProjects = new HashSet<string>(StringComparer.Ordinal);
     }
 
     internal sealed class BuildEvidence
@@ -81,7 +82,13 @@ namespace GraphCli
                 result.Bytes = build.Bytes;
                 CheckCapture(selection, build);
                 result.Status = build.Succeeded == true ? "matched" : "failed";
-                if (build.Succeeded != true) result.Detail = "Capture did not record a successful overall build.";
+                if (build.Succeeded != true)
+                {
+                    result.Detail = "Capture did not record a successful overall build.";
+                    var byPath = inventory.Projects.ToDictionary(p => p.Path, PathComparer);
+                    foreach (var path in build.ErrorProjects)
+                        result.ErrorProjects.Add(path != null && byPath.TryGetValue(input.Remap(path), out var project) ? project.Id : null);
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is FormatException)
             {
@@ -170,8 +177,7 @@ namespace GraphCli
                     !PropertyMatches(pair.Key, pair.Value, input.Remap(observed)))
                     throw new InvalidDataException($"Binlog {pair.Key} '{observed}' differs from manifest value '{pair.Value}'.");
             }
-            if (selection.Targets?.Length > 0 &&
-                !new HashSet<string>(selection.Targets, PathComparer).SetEquals(rootProject.Targets.Split(';')))
+            if (selection.Targets?.Length > 0 && !TargetsMatch(selection.Targets, rootProject.Targets))
                 throw new InvalidDataException($"Binlog targets '{rootProject.Targets}' differ from manifest '{string.Join(";", selection.Targets)}'.");
             var expectedVersion = (string)input.Document["toolchain"]?["version"];
             var expectedExecutable = (string)input.Document["toolchain"]?["msbuildPath"];
@@ -183,6 +189,37 @@ namespace GraphCli
                 if (!PathComparer.Equals(Prefix(expectedVersion), Prefix(build.Version)))
                     throw new InvalidDataException($"Binlog MSBuild {build.Version} differs from manifest {expectedVersion}.");
             }
+        }
+
+        private bool TargetsMatch(IEnumerable<string> requested, string observed)
+        {
+            IEnumerable<string> Tokens(IEnumerable<string> values) =>
+                values.Where(v => v != null).SelectMany(v => v.Split(';')).Select(t => t.Trim()).Where(t => t.Length > 0);
+
+            var manifest = new HashSet<string>(Tokens(requested), PathComparer);
+            var actual = Tokens(new[] { observed }).ToArray();
+            if (manifest.SetEquals(actual)) return true;
+            if (inventory.Mode != "solution") return false;
+
+            // Match a qualified solution target to an unambiguous short or display name.
+            // Exact spellings above also support custom targets and MSBuild's collision suffixes.
+            string Clean(string name) => Regex.Replace(name, "[%$@;.()']", "_");
+            var names = inventory.Projects.Where(p => p.SolutionMember).SelectMany(p =>
+            {
+                var qualified = string.IsNullOrEmpty(p.SolutionFolder) ? p.Name : p.SolutionFolder.Replace('/', '\\') + "\\" + p.Name;
+                return new[] { p.Name, Clean(p.Name), qualified, Clean(qualified) }
+                    .Select(name => (Name: name, Project: p.Id));
+            }).ToLookup(entry => entry.Name, PathComparer);
+
+            string Resolve(string target)
+            {
+                var separator = target.LastIndexOf(':');
+                if (separator < 1) return target;
+                var name = target.Substring(0, separator).Replace('/', '\\');
+                var projects = names[name].Select(entry => entry.Project).Distinct(StringComparer.Ordinal).ToList();
+                return projects.Count == 1 ? projects[0] + target.Substring(separator) : target;
+            }
+            return new HashSet<string>(manifest.Select(Resolve), PathComparer).SetEquals(actual.Select(Resolve));
         }
 
         private Evaluation Match(InventoryProject project, string selection, BuildExecution execution)

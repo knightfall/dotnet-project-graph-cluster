@@ -31,23 +31,26 @@ namespace GraphCli
             all = new DirectedGraph(inventory.ById.Keys, constraints.Select(c => (c.Source.Prerequisite, c.Source.Consumer)));
         }
 
-        public static JObject Create(InventoryData inventory, EvidenceReport report, string target, string phase, int cap)
+        public static JObject Create(InventoryData inventory, EvidenceReport report, IReadOnlyList<string> targets, string phase, int cap)
         {
             if (phase != "runtime" && phase != "format") throw new ArgumentException("Use --phase runtime or format.");
             if (cap < 1) throw new ArgumentException("--max-batch-size requires a positive integer.");
-            return new SchedulingGraph(inventory, report, phase).Build(target, cap);
+            return new SchedulingGraph(inventory, report, phase)
+                .Build(Unique(targets ?? System.Array.Empty<string>()).ToArray(), cap);
         }
 
-        private JObject Build(string target, int cap)
+        private JObject Build(string[] targets, int cap)
         {
-            if (target != null && !inventory.ById.ContainsKey(target)) throw new ArgumentException($"Unknown target '{target}'.");
+            foreach (var target in targets)
+                if (!inventory.ById.ContainsKey(target)) throw new ArgumentException($"Unknown target '{target}'.");
             var selected = inventory.Projects.Where(p => p.Mappings.Values.Any(m => m.Selected)).Select(p => p.Id);
-            var roots = target != null ? new[] { target } : inventory.Mode == "project" ? new[] { inventory.EntryPoint } : selected;
+            var roots = targets.Length > 0 ? targets : inventory.Mode == "project" ? new[] { inventory.EntryPoint } : selected;
             var scope = new HashSet<string>(all.Walk(roots, reverse: true).Keys, StringComparer.Ordinal);
             IdentifyCycles();
-            IdentifyEvidenceGaps();
-            if (target != null && !report.Coverage.Any(c => c.Project == target && c.Status != "intentionallyExcluded"))
-                AddGap("expectedMissing", target, null, "The requested target has no applicable capture coverage.", null);
+            IdentifyEvidenceGaps(targets.Length > 0 ? scope : null);
+            foreach (var target in targets)
+                if (!report.Coverage.Any(c => c.Project == target && c.Status != "intentionallyExcluded"))
+                    AddGap("expectedMissing", target, null, "The requested target has no applicable capture coverage.", null);
             var members = all.Nodes.ToDictionary(id => id, _ => new List<ReviewLink>(), StringComparer.Ordinal);
             var rootRows = new JArray();
             foreach (var cause in causes.Values)
@@ -130,13 +133,18 @@ namespace GraphCli
                 }).ToList();
             foreach (var observation in report.Observations) Record(observation);
 
+            var scopeDefinition = new JObject
+            {
+                ["mode"] = targets.Length == 0 ? inventory.Mode : "solutionTarget",
+                ["entryPoint"] = inventory.EntryPoint, ["target"] = targets.Length == 1 ? new JValue(targets[0]) : JValue.CreateNull(),
+                ["consumerVisibility"] = inventory.ConsumerVisibility, ["projects"] = Array(Unique(scope))
+            };
+            if (targets.Length > 1) scopeDefinition["targets"] = Array(targets);
             var graph = new JObject
             {
                 ["kind"] = "graph", ["schemaVersion"] = 1, ["policyVersion"] = 1,
                 ["policy"] = new JObject { ["phase"] = phase, ["maxBatchSize"] = cap },
-                ["scope"] = new JObject { ["mode"] = target == null ? inventory.Mode : "solutionTarget",
-                    ["entryPoint"] = inventory.EntryPoint, ["target"] = target,
-                    ["consumerVisibility"] = inventory.ConsumerVisibility, ["projects"] = Array(Unique(scope)) },
+                ["scope"] = scopeDefinition,
                 ["contexts"] = contexts, ["projects"] = projects, ["edges"] = new JArray(edges),
                 ["evidence"] = new JArray(evidence.Values), ["review"] = reviews, ["causes"] = rootRows,
                 ["coverage"] = new JArray(report.Coverage.OrderBy(c => c.Project, StringComparer.Ordinal)
@@ -211,7 +219,7 @@ namespace GraphCli
             }));
         }
 
-        private void IdentifyEvidenceGaps()
+        private void IdentifyEvidenceGaps(HashSet<string> targetScope)
         {
             foreach (var record in report.Coverage.Where(c => c.Status == "failed" || c.Status == "expectedMissing"))
                 AddGap(record.Status, record.Project, record.Selection, record.Status == "failed" ?
@@ -219,8 +227,13 @@ namespace GraphCli
                     record.Evaluation);
             foreach (var capture in report.Captures.Where(c => c.Status != "matched"))
             {
+                // Reuse successful compilations only when the failed build's errors are
+                // attributable to inventoried projects outside the requested cone.
+                var outsideFailure = targetScope != null && capture.Status == "failed" && capture.ErrorProjects.Count > 0 &&
+                    capture.ErrorProjects.All(project => project != null && inventory.ById.ContainsKey(project) && !targetScope.Contains(project));
                 var affected = report.Coverage.Where(c => c.Selection == capture.Selection &&
-                    c.Status != "intentionallyExcluded").Select(c => c.Project).Where(inventory.ById.ContainsKey);
+                    c.Status != "intentionallyExcluded" && !(outsideFailure && c.Status == "observed" && targetScope.Contains(c.Project)))
+                    .Select(c => c.Project).Where(inventory.ById.ContainsKey);
                 var id = Store(new JObject { ["kind"] = "captureGap", ["selection"] = capture.Selection, ["locator"] = capture.Status });
                 AddCause("captureGap", affected, new[] { capture.Selection }, new JArray(), new string[0],
                     "The selected capture was missing, failed, or disagreed with its manifest.", new[] { id });

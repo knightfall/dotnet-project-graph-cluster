@@ -81,7 +81,7 @@ namespace GraphCli.Tests
             compatible.Kind = "currentOutput";
             var report = Report(Edge("shared","billing"), compatible);
             report.Coverage.Add(new Coverage { Project = "billing.csproj", Selection = "Release", Status = "observed" });
-            var graph = SchedulingGraph.Create(inventory, report, "billing.csproj", "runtime", 4);
+            var graph = SchedulingGraph.Create(inventory, report, new[] { "billing.csproj" }, "runtime", 4);
             CollectionAssert.AreEqual(new[] { "billing.csproj", "shared.csproj" }, graph["scope"]["projects"].Values<string>().ToArray());
             Assert.AreEqual("outsideScope", (string)Project(graph,"orders")["disposition"]);
             Assert.AreEqual("intentionallyExcluded", (string)Project(graph,"excluded")["disposition"]);
@@ -89,6 +89,48 @@ namespace GraphCli.Tests
             Assert.IsTrue((bool)graph["edges"].Single(e => (string)e["consumer"] == "orders.csproj")["hard"]);
             graph = SchedulingGraph.Create(inventory, report, null, "format", 4);
             Assert.IsFalse((bool)graph["edges"].Single(e => (string)e["consumer"] == "orders.csproj")["hard"]);
+        }
+
+        [TestMethod]
+        public void MultipleTargetsKeepSharedAndCrossConfigurationPrerequisitesAndRequireCoverageForEachTarget()
+        {
+            var inventory = Projects("shared", "debug", "app", "tools", "outside");
+            var evidence = Report(Edge("shared", "app"), Edge("shared", "tools"), Edge("debug", "tools", "Debug"),
+                Edge("tools", "outside"));
+            foreach (var project in new[] { "shared", "debug", "app" })
+                evidence.Coverage.Add(new Coverage { Project = project + ".csproj", Selection = "Release", Status = "observed" });
+            var targets = new[] { "tools.csproj", "app.csproj", "tools.csproj" };
+            var graph = SchedulingGraph.Create(inventory, evidence, targets, "runtime", 4);
+            CollectionAssert.AreEqual(new[] { "app.csproj", "tools.csproj" }, graph["scope"]["targets"].Values<string>().ToArray());
+            CollectionAssert.AreEqual(new[] { "app.csproj", "debug.csproj", "shared.csproj", "tools.csproj" },
+                graph["scope"]["projects"].Values<string>().ToArray());
+            Assert.AreEqual("review", (string)Project(graph, "tools")["disposition"]);
+            Assert.AreEqual("outsideScope", (string)Project(graph, "outside")["disposition"]);
+            Assert.AreEqual("expectedMissing", (string)graph["causes"].Single()["kind"]);
+            Assert.AreEqual("tools.csproj", (string)graph["causes"].Single()["projects"].Single());
+            var permuted = SchedulingGraph.Create(inventory, evidence, targets.Reverse().Skip(1).ToArray(), "runtime", 4);
+            Assert.AreEqual(graph.ToString(), permuted.ToString());
+        }
+
+        [DataTestMethod]
+        [DataRow("failed", "unrelated.csproj", 0)]
+        [DataRow("failed", "app.csproj", 1)]
+        [DataRow("failed", null, 1)]
+        [DataRow("unavailable", "unrelated.csproj", 1)]
+        public void FailedCapturesOnlyReuseObservedProjectsWhenAllErrorsAreAttributedOutsideScope(
+            string status, string errorProject, int inScopeReviews)
+        {
+            var inventory = Projects("app", "unrelated");
+            var evidence = Report();
+            var capture = new CaptureResult { Selection = "Release", Status = status };
+            capture.ErrorProjects.Add(errorProject);
+            evidence.Captures.Add(capture);
+            evidence.Coverage.Add(new Coverage { Project = "app.csproj", Selection = "Release", Status = "observed" });
+            evidence.Coverage.Add(new Coverage { Project = "unrelated.csproj", Selection = "Release", Status = "failed" });
+            var full = SchedulingGraph.Create(inventory, evidence, null, "runtime", 4);
+            Assert.AreEqual(2, PlanGraph.Read(full).Reviews.Count);
+            var targeted = SchedulingGraph.Create(inventory, evidence, new[] { "app.csproj" }, "runtime", 4);
+            Assert.AreEqual(inScopeReviews, PlanGraph.Read(targeted).Reviews.Count);
         }
 
         [TestMethod]

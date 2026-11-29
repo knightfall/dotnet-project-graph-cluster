@@ -28,6 +28,15 @@ namespace GraphCli
             var batchTopology = new DirectedGraph(impact.Keys, validation.Dependencies.Select(d => (d.PrerequisiteBatch,d.ConsumerBatch)));
             var ancestors = impact.Keys.ToDictionary(id => id, id => new HashSet<string>(
                 batchTopology.Walk(new[] { id }, reverse: true).Keys.Where(key => key != id), StringComparer.Ordinal), StringComparer.Ordinal);
+            DirectedGraph outsideConsumers = null;
+            if (graph.Targets.Length > 0)
+            {
+                var projects = new HashSet<string>(graph.Graph.Nodes, StringComparer.Ordinal);
+                var declarations = ((JArray)snapshot["edges"]).Where(e => (string)e["kind"] == "projectDeclaration")
+                    .Select(e => (From: PlanGraph.Value(e["prerequisite"]), To: PlanGraph.Value(e["consumer"])))
+                    .Where(e => projects.Contains(e.From) && projects.Contains(e.To) && !graph.Scope.Contains(e.To));
+                outsideConsumers = new DirectedGraph(projects, graph.Constraints.Concat(declarations));
+            }
 
             foreach (var consumer in graph.Graph.Nodes)
             {
@@ -59,6 +68,13 @@ namespace GraphCli
                             ThroughBatch = through, Projects = added });
                     }
                 }
+
+                // A targeted binlog may omit a downstream project's build. Its declaration
+                // still identifies a consumer, without proving a build constraint or wait.
+                if (outsideConsumers != null && !graph.Scope.Contains(consumer))
+                    foreach (var prior in outsideConsumers.Walk(new[] { consumer }, reverse: true).Keys)
+                        if (validation.Assignments.TryGetValue(prior, out var prerequisite))
+                            impact[prerequisite.Id].Consumers.Add(consumer);
             }
 
             foreach (var project in PlanningProject.Read(snapshot).Values.Where(p => p.Role == "test"))

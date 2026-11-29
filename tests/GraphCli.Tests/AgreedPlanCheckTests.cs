@@ -117,6 +117,38 @@ namespace GraphCli.Tests
         }
 
         [TestMethod]
+        public void TargetSetChangesRequireReviewEvenWhenTheProjectConeStaysTheSame()
+        {
+            var source = Graph();
+            source["scope"]["mode"] = "solutionTarget";
+            source["scope"]["target"] = "d";
+            var singleList = Copy(source);
+            singleList["scope"]["target"] = null;
+            singleList["scope"]["targets"] = new JArray("d");
+            Seal(source);
+            Seal(singleList);
+            Assert.AreEqual(0, Compare(source, singleList).ExitCode);
+
+            var added = Copy(singleList);
+            added["scope"]["targets"] = new JArray("d", "c");
+            Seal(added);
+            Assert.AreEqual(4, Compare(source, added).ExitCode);
+            Assert.AreEqual(4, Compare(added, source).ExitCode);
+
+            var reordered = Copy(added);
+            reordered["scope"]["targets"] = new JArray("c", "d");
+            Seal(reordered);
+            Assert.AreEqual(0, Compare(added, reordered).ExitCode);
+
+            foreach (var invalid in new[] { new JArray("d", "missing"), new JArray("d", "d"), new JArray() })
+            {
+                reordered["scope"]["targets"] = invalid;
+                Seal(reordered);
+                Assert.ThrowsException<InvalidDataException>(() => PlanGraph.Read(reordered));
+            }
+        }
+
+        [TestMethod]
         public void RepeatedIdenticalChecksKeepTheApprovedBaselineBytes()
         {
             var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"agreed-check-" + Guid.NewGuid()));

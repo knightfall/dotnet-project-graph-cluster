@@ -64,7 +64,7 @@ Resolver observations retain the direct or transitive output parameter, task con
 & $cli graph fixtures/Commerce/Commerce.sln --manifest artifacts/commerce/solution.json --phase format --max-batch-size 4 --target Billing > billing-graph.json
 ```
 
-The graph uses prerequisite-to-consumer arcs and assigns earliest waves to schedulable projects. A target scopes change assignments to its prerequisites while keeping known solution consumers in the snapshot. Runtime planning includes proved primary binary relationships. Format planning uses build ordering. Each blocked project retains its direct and inherited causes and a witness path. Graph fingerprinting preserves the order of witness paths and copy chains.
+The graph uses prerequisite-to-consumer arcs and assigns earliest waves to schedulable projects. Repeat `--target` on a solution to schedule the union of the requested projects and their prerequisites. Use a solution project name or a repository-relative project path to disambiguate. The graph keeps the full solution inventory and reports downstream project declarations from consumers outside the target cone. Only confirmed dependencies affect order and added waits. Version 1 graphs store a single target in `scope.target` and multiple targets in the ordinal-sorted `scope.targets` array. Runtime planning includes proved primary binary relationships. Format planning uses build ordering. Each blocked project retains its direct and inherited causes and a witness path. Graph fingerprinting preserves the order of witness paths and copy chains.
 
 Frontier Greedy seeds a batch by lowest project wave, greatest distinct downstream count, and ordinal project ID. It adds ready dedicated tests first, then directly related projects in the same feature, then feature siblings with a shared prerequisite. Members with different migration risks stay separate unless a dedicated test directly validates the change. The planner independently validates the result and computes tests to run and waits added for downstream consumers.
 
@@ -83,6 +83,15 @@ Copy-Item artifacts/plan-all/plan.json artifacts/edited-plan.json
 
 Each run publishes a complete report into a new output directory. The editable plan contains batch membership and order. The Markdown report and CSV tables derive waves, prerequisites, risks, validation suites and downstream impact. Use the evidence IDs in the dependency and review reports to find their observations in `evidence.csv`. Planning writes capture metadata and stage timings to `run-metadata.json`.
 
+For a mixed solution, restore the requested projects and their dependencies, then rebuild them through the solution to preserve its configuration mappings and solution-level dependencies.
+
+```powershell
+& $msbuild App.sln '/t:TargetA:Rebuild;TargetB:Rebuild' /p:Configuration=Release '/p:Platform=Any CPU' /bl:targets.binlog
+& $cli plan App.sln --target TargetA --target TargetB --manifest targets.json --phase runtime --max-batch-size 4 --out artifacts/targets
+```
+
+In `targets.json`, record the solution entry point, configuration, platform, binlog and capture target names, such as `"targets": ["TargetA:Rebuild", "TargetB:Rebuild"]`. MSBuild may require the solution folder and replace punctuation such as dots in its target names, for example `Support\My_Project:Rebuild`. The manifest can use the exact MSBuild names. For a failed solution capture, a targeted plan can reuse observed compilations when every logged build error is attributable to a known project outside the requested cone.
+
 ## Check changes against an agreed plan
 
 After an owner accepts a graph and plan pair, keep both files under version control. Capture the candidate checkout using the same entry point and build contexts, then run:
@@ -91,6 +100,6 @@ After an owner accepts a graph and plan pair, keep both files under version cont
 ./scripts/CheckAgreedPlan.ps1 -Cli $cli -BaselineGraph baseline/graph.json -BaselinePlan baseline/plan.json -CandidateEntry App.sln -CandidateManifest captures/candidate.json -Out artifacts/candidate-check
 ```
 
-The check preserves the accepted internal order, batch IDs and prerequisite closure while comparing fresh constraints and coverage. Exit 0 indicates compatibility. Exit 3 indicates reversed member order, a dependency on a later accepted batch or a batch cycle formed by new constraints. Exit 4 requests review for lost coverage, a changed project identity, new blockers, new phase risks or a prerequisite that removes agreed parallelism. An intentional baseline update must validate its graph and plan together and go through owner review.
+The script forwards all targets from the accepted graph before running `check-agreed`. The check preserves the accepted internal order, batch IDs and prerequisite closure while comparing fresh constraints and coverage. Exit 0 indicates compatibility. Exit 3 indicates reversed member order, a dependency on a later accepted batch or a batch cycle formed by new constraints. Exit 4 requests review for lost coverage, a changed target set or project identity, new blockers, new phase risks or a prerequisite that removes agreed parallelism. An intentional baseline update must validate its graph and plan together and go through owner review.
 
 The [approved Orchard baseline](baseline/orchard/README.md) records the exact pair, the candidate capture command and how the gate handles each exit code.

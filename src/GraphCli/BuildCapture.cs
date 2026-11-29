@@ -12,6 +12,7 @@ namespace GraphCli
     {
         public readonly List<BuildExecution> Projects = new List<BuildExecution>();
         public readonly List<BuildTask> Tasks = new List<BuildTask>();
+        public readonly HashSet<string> ErrorProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public string Version, Executable;
         public bool? Succeeded;
         public long Bytes;
@@ -56,6 +57,11 @@ namespace GraphCli
                         Version = message.Message.Split('"').Skip(1).FirstOrDefault()?.Split('+')[0];
                     if (Executable == null && message.Message.StartsWith("MSBuild executable path = ", StringComparison.Ordinal))
                         Executable = message.Message.Split('"').Skip(1).FirstOrDefault();
+                }
+                if (entry is BuildErrorEventArgs)
+                {
+                    ErrorProjects.Add(context != null && projects.TryGetValue(ProjectKey(context), out var ownerProject)
+                        ? ownerProject.Path : null);
                 }
                 if (context == null) continue;
 
