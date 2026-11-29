@@ -73,6 +73,25 @@ namespace GraphCli.Tests
         }
 
         [TestMethod]
+        public void NugetRestoreAlsoIdentifiesSdkAndLegacyPackageReferenceProjects()
+        {
+            var docs = new[]
+            {
+                "<Project Sdk='Microsoft.NET.Sdk'/>",
+                "<Project><ItemGroup><PackageReference Include='Package'/></ItemGroup></Project>",
+                "<Project><PropertyGroup><RestoreProjectStyle>PackageReference</RestoreProjectStyle></PropertyGroup></Project>",
+                "<Project><ItemGroup><None Include='packages.config'/></ItemGroup></Project>"
+            };
+            var paths = docs.Select((text, i) =>
+            {
+                var file = Path.Combine(root, "Project" + i + ".csproj");
+                File.WriteAllText(file, text);
+                return file;
+            }).ToArray();
+            CollectionAssert.AreEqual(paths.Take(3).ToArray(), CaptureRunner.PackageReferenceProjects(paths).ToArray());
+        }
+
+        [TestMethod]
         public void LiveDotnetCaptureAndImportObserveEveryProject()
         {
             CommandTests.WriteTargetedSolution(root, "net10.0", false);
