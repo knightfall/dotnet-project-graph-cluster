@@ -17,5 +17,9 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="GraphCli.Tests" />
+    <EmbeddedResource Include="ReportAssets/report.html" LogicalName="GraphCli.Report.html" />
+    <EmbeddedResource Include="ReportAssets/report.css" LogicalName="GraphCli.Report.css" />
+    <EmbeddedResource Include="ReportAssets/model.js" LogicalName="GraphCli.Report.model.js" />
+    <EmbeddedResource Include="ReportAssets/report.js" LogicalName="GraphCli.Report.js" />
   </ItemGroup>
 </Project>

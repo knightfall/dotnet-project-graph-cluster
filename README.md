@@ -85,6 +85,8 @@ Copy-Item artifacts/plan-all/plan.json artifacts/edited-plan.json
 
 Each run publishes a complete report into a new output directory. The editable plan contains batch membership and order. The Markdown report and CSV tables derive waves, prerequisites, risks, validation suites and downstream impact. Use the evidence IDs in the dependency and review reports to find their observations in `evidence.csv`. Planning writes capture metadata and stage timings to `run-metadata.json`.
 
+Open `report.html` directly from disk for the wave board, dependency matrix, and visual plan editor. Select a batch to see its build cone and blast radius, or select a matrix cell to inspect the underlying evidence. The editor checks membership, order, capacity, and batch cycles as you work. Download `edited-plan.json` and run the displayed `validate` command against the original graph.
+
 The Graphviz roadmap groups batches by wave and draws essential dependencies. Render it with `dot -Tsvg artifacts/plan-all/batch-graph.dot -o roadmap.svg`. Add `--emit-slnf` to `plan` or `validate --out` to write a filter per batch under `slnf/`. The filter lists batch members and confirmed prerequisites that belong to the original solution. MSBuild also follows their project references to prerequisites outside the solution. Check `MembersRequiringDirectBuild` in `slnf/index.csv` for batch members that the captured build invocations do not reach from any project in the filter. The CLI also names those projects in a warning.
 
 ```powershell
