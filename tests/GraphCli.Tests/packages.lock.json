@@ -183,7 +183,7 @@
           "Newtonsoft.Json": "[13.0.3, )"
         }
       },
-      "msbuild-graph": {
+      "Knightfall.ProjectGraph": {
         "type": "Project",
         "dependencies": {
           "GraphCli.Eval": "[1.0.0, )",

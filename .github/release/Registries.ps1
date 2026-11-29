@@ -23,7 +23,8 @@ function Receive-RegistryPackage([string] $Registry, [string] $Version, [string]
     if ($base.Scheme -ne 'https' -or $base.Host -ne $indexUri.Host -or $base.UserInfo) {
         throw "Unexpected $Registry package endpoint."
     }
-    $url = "{0}/{1}/{2}/{1}.{2}.nupkg" -f $base.AbsoluteUri.TrimEnd('/'), $ReleasePackageId, $Version
+    $packageId = $ReleasePackageId.ToLowerInvariant()
+    $url = "{0}/{1}/{2}/{1}.{2}.nupkg" -f $base.AbsoluteUri.TrimEnd('/'), $packageId, $Version
     $tries = if ($Wait) { 8 } else { 1 }
     for ($attempt = 1; $attempt -le $tries; $attempt++) {
         $response = Invoke-WebRequest -Uri $url -Headers $headers -TimeoutSec 30 -OutFile $Destination -PassThru -SkipHttpErrorCheck
@@ -73,7 +74,7 @@ function New-VerifiedDraft([string] $Bundle, [string] $Tag) {
 function Publish-VerifiedPackage([string] $Bundle, [string] $Tag) {
     if (!$env:NUGET_PUBLISH_TOKEN -or !$env:GH_TOKEN) { throw 'Expected short-lived workflow publication credentials.' }
     $version = Get-ReleaseVersion $Tag
-    $package = Join-Path $Bundle "$ReleasePackageId.$version.nupkg"
+    $package = Join-Path $Bundle (Get-ReleasePackageFileName $version)
     $scratch = [IO.Directory]::CreateTempSubdirectory('graph-publish-').FullName
     try {
         $missing = @()

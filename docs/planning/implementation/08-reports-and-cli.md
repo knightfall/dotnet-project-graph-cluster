@@ -17,10 +17,10 @@ The first reader needs to decide whether to take a batch as one PR. The next rea
 ## Proposed command examples
 
 ```powershell
-msbuild-graph plan App.sln --manifest solution-builds.json --phase runtime --max-batch-size 4 --out plan-all
-msbuild-graph plan App.sln --target Billing.Web --manifest solution-builds.json --phase runtime --max-batch-size 4 --out plan-billing
-msbuild-graph plan src/Billing/Billing.csproj --manifest project-build.json --phase format --max-batch-size 2 --out plan-project
-msbuild-graph validate --graph plan-all/graph.json --plan edited-plan.json --out reviewed-plan
+project-graph plan App.sln --manifest solution-builds.json --phase runtime --max-batch-size 4 --out plan-all
+project-graph plan App.sln --target Billing.Web --manifest solution-builds.json --phase runtime --max-batch-size 4 --out plan-billing
+project-graph plan src/Billing/Billing.csproj --manifest project-build.json --phase format --max-batch-size 2 --out plan-project
+project-graph validate --graph plan-all/graph.json --plan edited-plan.json --out reviewed-plan
 ```
 
 ## Acceptance checks

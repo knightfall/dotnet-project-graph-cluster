@@ -3,10 +3,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <RollForward>LatestMajor</RollForward>
     <OutputType>Exe</OutputType>
-    <AssemblyName>msbuild-graph</AssemblyName>
+    <AssemblyName>project-graph</AssemblyName>
     <PackAsTool>true</PackAsTool>
-    <ToolCommandName>msbuild-graph</ToolCommandName>
-    <PackageId>msbuild-graph</PackageId>
+    <ToolCommandName>project-graph</ToolCommandName>
+    <PackageId>Knightfall.ProjectGraph</PackageId>
     <VersionPrefix>0.1.0</VersionPrefix>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Authors>knightfall</Authors>

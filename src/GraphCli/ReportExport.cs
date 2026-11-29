@@ -54,7 +54,7 @@ namespace GraphCli
             var exporter = new ReportExport(snapshot, plan, graph, validation, decisions);
             var parent = Path.GetDirectoryName(destination);
             Directory.CreateDirectory(parent);
-            var staging = Path.Combine(parent, ".msbuild-graph-" + Guid.NewGuid().ToString("N"));
+            var staging = Path.Combine(parent, ".project-graph-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(staging);
             try
             {

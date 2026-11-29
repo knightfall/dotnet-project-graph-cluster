@@ -18,7 +18,7 @@ namespace GraphCli.Tests
             {
                 CommandTests.WriteTargetedSolution(fixture, "net10.0", false);
                 var output = Directory.CreateDirectory(Path.Combine(fixture, "cli")).FullName;
-                var cliName = OperatingSystem.IsWindows() ? "msbuild-graph.exe" : "msbuild-graph";
+                var cliName = OperatingSystem.IsWindows() ? "project-graph.exe" : "project-graph";
                 foreach (var file in Directory.GetFiles(AppContext.BaseDirectory))
                     File.Copy(file, Path.Combine(output, Path.GetFileName(file)));
                 Assert.IsFalse(Directory.Exists(Path.Combine(output, "net472-host")));
@@ -92,7 +92,7 @@ EndGlobal");
                     foreach (var key in new[] { "DOTNET_ROOT", "DOTNET_ROOT_X64", "DOTNET_HOST_PATH", "DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR" })
                         start.Environment.Remove(key);
                 }
-                var cli = Path.Combine(AppContext.BaseDirectory, "msbuild-graph.exe");
+                var cli = Path.Combine(AppContext.BaseDirectory, "project-graph.exe");
                 const string command = "inventory Legacy.sln --manifest capture.json";
                 StringAssert.Contains(CommandTests.RunProgram(cli, 2, command + " --eval-host dotnet", fixture, configure: HideSdk),
                     "Install a .NET SDK");

@@ -87,7 +87,7 @@ namespace GraphCli.Tests
 
         private static JObject Payload(string html)
         {
-            var match = Regex.Match(html, @"<script id=""msbuild-graph-data"" type=""application/json"">(.*?)</script>", RegexOptions.Singleline);
+            var match = Regex.Match(html, @"<script id=""project-graph-data"" type=""application/json"">(.*?)</script>", RegexOptions.Singleline);
             Assert.IsTrue(match.Success);
             return JObject.Parse(match.Groups[1].Value);
         }

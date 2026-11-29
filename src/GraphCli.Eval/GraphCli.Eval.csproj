@@ -14,8 +14,8 @@
                       PrivateAssets="all" Condition="'$(TargetFramework)' == 'net472'" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="msbuild-graph" />
-    <InternalsVisibleTo Include="msbuild-graph-net472" />
+    <InternalsVisibleTo Include="project-graph" />
+    <InternalsVisibleTo Include="project-graph-net472" />
     <InternalsVisibleTo Include="GraphCli.Tests" />
   </ItemGroup>
 </Project>

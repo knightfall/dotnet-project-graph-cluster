@@ -101,7 +101,7 @@
           <div class="surface export-panel">
             <button type="button" id="download-plan" class="primary">Download edited-plan.json</button>
             <button type="button" id="reset-plan">Reset edits</button>
-            <code>msbuild-graph validate --graph graph.json --plan edited-plan.json --out reviewed-plan</code>
+            <code>project-graph validate --graph graph.json --plan edited-plan.json --out reviewed-plan</code>
           </div>
         </section>
       </div>
@@ -111,7 +111,7 @@
       </aside>
     </div>
   </main>
-  <script id="msbuild-graph-data" type="application/json">@@DATA@@</script>
+  <script id="project-graph-data" type="application/json">@@DATA@@</script>
   <script>@@SCRIPT@@</script>
 </body>
 </html>

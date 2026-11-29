@@ -1,22 +1,22 @@
-# MSBuild project graph cluster
+# Knightfall ProjectGraph
 
-`msbuild-graph` uses MSBuild evaluations and binary logs to plan dependency-ordered .NET modernisation batches. It exports editable plans, split solutions, solution filters, and interactive reports that open offline.
+The `project-graph` command uses MSBuild evaluations and binary logs to plan dependency-ordered .NET modernisation batches. It exports editable plans, split solutions, solution filters, and interactive reports that open offline.
 
 ## Install
 
 Install from NuGet.org once the first package is published:
 
 ~~~powershell
-dotnet tool install -g msbuild-graph
-msbuild-graph --version
+dotnet tool install -g Knightfall.ProjectGraph
+project-graph --version
 ~~~
 
 To pin the tool in a repository:
 
 ~~~powershell
 dotnet new tool-manifest
-dotnet tool install msbuild-graph
-dotnet msbuild-graph --version
+dotnet tool install Knightfall.ProjectGraph
+dotnet tool run project-graph --version
 ~~~
 
 Use a .NET 10 SDK for SDK-style project evaluation and capture. Plain plan validation and agreed-plan checks only need a compatible .NET runtime. For classic projects, use Windows x64 with .NET Framework 4.7.2, 4.8, or 4.8.1 and Visual Studio 2022 17.14+ or compatible Build Tools. Install the workloads and targeting packs required by the projects.
@@ -24,8 +24,8 @@ Use a .NET 10 SDK for SDK-style project evaluation and capture. Plain plan valid
 ## Quickstart
 
 ~~~powershell
-msbuild-graph capture App.sln --host auto --restore --out artifacts/capture
-msbuild-graph plan App.sln --manifest artifacts/capture/capture.json --phase runtime --max-batch-size 4 --strategy islands --emit-sln --emit-slnf --out artifacts/plan
+project-graph capture App.sln --host auto --restore --out artifacts/capture
+project-graph plan App.sln --manifest artifacts/capture/capture.json --phase runtime --max-batch-size 4 --strategy islands --emit-sln --emit-slnf --out artifacts/plan
 ~~~
 
 Open `artifacts/plan/report.html` locally to inspect dependencies and edit batches. An existing binlog can be passed directly to `plan --binlog`.
@@ -37,7 +37,7 @@ Install the .NET 10 SDK to build the CLI and analyze SDK-style projects. Windows
 ```powershell
 dotnet restore
 dotnet test -c Release --no-restore
-$cli = (Resolve-Path ./src/GraphCli/bin/Release/net10.0/msbuild-graph.exe).Path
+$cli = (Resolve-Path ./src/GraphCli/bin/Release/net10.0/project-graph.exe).Path
 & $cli --help
 & $cli probe tests/host/Web/Common.csproj tests/host/Sdk/Common.csproj
 & $cli probe tests/host/Broken.csproj
@@ -180,7 +180,7 @@ Before the first production release, configure these controls:
 
 - In GitHub, configure the `production` environment with required reviewers, a custom branch policy for `main` only, and administrator bypass disabled. Use an active `v*` tag ruleset that allows authorized maintainers to bypass the creation restriction. Use a separate active `v*` ruleset with an empty bypass list to prevent updates and deletions. Enable [immutable releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) to lock the published release assets and tag.
 - Install a dedicated GitHub App on this repository only. Grant repository **Administration: write**, **Actions: read**, and **Contents: read**. In the `production` environment, set the `RELEASE_RULESET_APP_CLIENT_ID` variable and `RELEASE_RULESET_APP_PRIVATE_KEY` secret. GitHub only shows bypass actors to callers with ruleset write access. After production approval, the workflow mints a short-lived installation token for that verification step. Publication requires visible, empty bypass lists for the update and deletion restrictions. [GitHub ruleset API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset)
-- In NuGet.org, configure [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for owner `knightfall`, repository `dotnet-project-graph-cluster`, workflow `release.yml`, and environment `production`. Scope it to `msbuild-graph` and allow new package creation for the first version. GitHub Actions exchanges an OIDC identity for a short-lived publish credential. GitHub Packages uses the repository's workflow token.
+- In NuGet.org, configure [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for owner `knightfall`, repository `dotnet-project-graph-cluster`, workflow `release.yml`, and environment `production`. Scope it to `Knightfall.ProjectGraph` and allow new package creation for the first version. GitHub Actions exchanges an OIDC identity for a short-lived publish credential. GitHub Packages uses the repository's workflow token.
 
 Create a protected version tag such as `v0.2.0-preview.1` at the current green `main` commit. Manually dispatch **Package release** from `main` with the tag. The default build produces a candidate with the tested package, SBOM, validation report, and a SHA-256 manifest. Review the candidate and note its run ID, attempt, and manifest digest from the run summary. To publish those exact bytes, dispatch again from the same commit with `publish` enabled and all three candidate fields populated. The workflow checks the tag, CI, and candidate before requesting production approval.
 

@@ -24,7 +24,7 @@ namespace GraphCli
             this.desktopExecutable = desktopExecutable;
         }
 
-        private static string WorkerPath => Path.Combine(AppContext.BaseDirectory, "net472-host", "msbuild-graph-net472.exe");
+        private static string WorkerPath => Path.Combine(AppContext.BaseDirectory, "net472-host", "project-graph-net472.exe");
 
         public static EvaluationHost ForInput(CaptureInput input, string mode, string msbuild, IEnumerable<string> targets = null)
         {
@@ -108,7 +108,7 @@ namespace GraphCli
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("Legacy project evaluation requires Visual Studio MSBuild and the Windows net472-host worker.");
             if (!File.Exists(WorkerPath))
-                throw new FileNotFoundException("The Windows x64 evaluation worker is missing. Rebuild or reinstall msbuild-graph with net472-host.", WorkerPath);
+                throw new FileNotFoundException("The Windows x64 evaluation worker is missing. Rebuild or reinstall Knightfall.ProjectGraph with net472-host.", WorkerPath);
             var output = Path.GetTempFileName();
             try
             {

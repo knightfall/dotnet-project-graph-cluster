@@ -15,21 +15,21 @@ namespace GraphCli
         internal static string InformationalVersion { get; } =
             typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
 
-        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...] [--strategy <greedy|islands>] [--emit-slnf]
-msbuild-graph capture <input.sln|input.csproj> --out <dir> [--host <auto|msbuild|dotnet>] [--from-binlog <file> ...]
+        private const string Usage = @"project-graph plan <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...] [--strategy <greedy|islands>] [--emit-slnf]
+project-graph capture <input.sln|input.csproj> --out <dir> [--host <auto|msbuild|dotnet>] [--from-binlog <file> ...]
   [--msbuild <path>] [--dotnet <path>] [--configuration <cfg>] [--platform <plat>] [--selection <Config|Platform> ...]
   [--target <project> ...] [--build-target <name>] [--property <Key=Value> ...] [--msbuild-arg <arg> ...]
   [--restore [--restore-tool <auto|msbuild|dotnet|nuget>] [--nuget <path>]] [--max-cpu <n>] [--verbosity <q|m|n|d|diag>] [--allow-failed-build]
-msbuild-graph validate --graph <file> --plan <file> [--out <dir> [--emit-slnf]]
+project-graph validate --graph <file> --plan <file> [--out <dir> [--emit-slnf]]
   plan/validate --out: [--emit-sln] [--emit-slnx] [--sln-group <batch|wave|cone> ...] [--sln-scope <closure|members>]
   [--sln-path-base <dir>] [--sln-prefix <prefix>] [--sln-flatten-folders] [--sln-exclude-tests]
-msbuild-graph check-agreed --baseline-graph <file> --baseline-plan <file> --candidate-graph <file>
-msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
-msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
-msbuild-graph graph <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --phase <runtime|format> --max-batch-size <n> [--target <project> ...]
+project-graph check-agreed --baseline-graph <file> --baseline-plan <file> --candidate-graph <file>
+project-graph inventory <input.sln|input.csproj> --manifest <file>
+project-graph evidence <input.sln|input.csproj> --manifest <file>
+project-graph graph <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --phase <runtime|format> --max-batch-size <n> [--target <project> ...]
   plan/graph --capture accept capture build options and --capture-out <dir>. --binlog accepts --capture-out <dir>.
-msbuild-graph probe <project.csproj> [project.csproj ...]
-msbuild-graph --version
+project-graph probe <project.csproj> [project.csproj ...]
+project-graph --version
   inventory/evidence/graph/plan/probe accept [--eval-host <auto|msbuild|dotnet>] [--msbuild <path>].
 Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan with review items.";
 
@@ -62,7 +62,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         Console.WriteLine("Capture manifest: " + written);
                         var targetFlags = captureOptions.TryGetValue("--target", out var captureTargets) ?
                             string.Concat(captureTargets.Select(t => " --target " + CaptureRunner.Quote(t))) : "";
-                        Console.WriteLine($"msbuild-graph plan {CaptureRunner.Quote(captureEntry)} --manifest {CaptureRunner.Quote(written)}" +
+                        Console.WriteLine($"project-graph plan {CaptureRunner.Quote(captureEntry)} --manifest {CaptureRunner.Quote(written)}" +
                             $"{targetFlags} --phase runtime --max-batch-size 4 --out plan");
                         return 0;
                     case "inventory":
@@ -146,7 +146,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                                  explicitCapture.StartsWith(destination + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
                                 throw new ArgumentException("--capture-out must be outside --out. Omit it to write the capture under --out/capture.");
                             temporaryCapture = explicitCapture == null ? Path.Combine(destination == null ? Path.GetTempPath() :
-                                Path.GetDirectoryName(destination), ".msbuild-graph-capture-" + Guid.NewGuid().ToString("N")) : null;
+                                Path.GetDirectoryName(destination), ".project-graph-capture-" + Guid.NewGuid().ToString("N")) : null;
                             manifestPath = runner.Run(explicitCapture ?? temporaryCapture);
                         }
                         var graphInput = CaptureInput.Open(input, manifestPath);

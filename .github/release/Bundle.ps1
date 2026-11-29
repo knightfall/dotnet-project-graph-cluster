@@ -2,7 +2,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $ReleaseRepository = 'knightfall/dotnet-project-graph-cluster'
-$ReleasePackageId = 'msbuild-graph'
+$ReleasePackageId = 'Knightfall.ProjectGraph'
 $ReleaseWorkflow = '.github/workflows/release.yml'
 $SbomToolUri = 'https://github.com/microsoft/sbom-tool/releases/download/v4.1.5/sbom-tool-win-x64.exe'
 $SbomToolDigest = '625767b371b7fdd58f40f618b8a86da0247a33c89e419039c86b4edba1dad4b5'
@@ -23,8 +23,12 @@ function Read-ReleaseJson([string] $Path) {
     Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -DateKind String
 }
 
+function Get-ReleasePackageFileName([string] $Version) {
+    "$ReleasePackageId.$Version.nupkg"
+}
+
 function Get-ReleaseFileNames([string] $Version) {
-    @("$ReleasePackageId.$Version.nupkg", 'package.spdx.json', 'sbom-validation.json')
+    @((Get-ReleasePackageFileName $Version), 'package.spdx.json', 'sbom-validation.json')
 }
 
 function Assert-PackageIdentity([string] $Path, [string] $Version, [string] $Commit) {
@@ -48,8 +52,8 @@ function Assert-PackageIdentity([string] $Path, [string] $Version, [string] $Com
             $repository.GetAttribute('url') -cne "https://github.com/$ReleaseRepository") {
             throw 'Package source, ID or version does not match this release.'
         }
-        foreach ($entryName in @('README.md', 'tools/net10.0/any/msbuild-graph.dll',
-                'tools/net10.0/any/net472-host/msbuild-graph-net472.exe')) {
+        foreach ($entryName in @('README.md', 'tools/net10.0/any/project-graph.dll',
+                'tools/net10.0/any/net472-host/project-graph-net472.exe')) {
             if ($null -eq $archive.GetEntry($entryName)) { throw "Package missing $entryName." }
         }
         $engine = @($archive.Entries | Where-Object {
@@ -115,7 +119,7 @@ function New-ReleaseBundle([string] $Package, [string] $Bundle, [string] $Tag, [
         $sbomPath = Join-Path $manifestDir.FullName '_manifest/spdx_2.2/manifest.spdx.json'
         $sbom = Read-ReleaseJson $sbomPath
         if ($sbom.spdxVersion -ne 'SPDX-2.2' -or
-            @($sbom.files | Where-Object { $_.fileName -like '*/net472-host/msbuild-graph-net472.exe' }).Count -ne 1 -or
+            @($sbom.files | Where-Object { $_.fileName -like '*/net472-host/project-graph-net472.exe' }).Count -ne 1 -or
             @($sbom.packages | Where-Object { $_.name -eq 'Newtonsoft.Json' }).Count -eq 0) {
             throw 'The SBOM must identify the shipped worker and resolved dependencies.'
         }

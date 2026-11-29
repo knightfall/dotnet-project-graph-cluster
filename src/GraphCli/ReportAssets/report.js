@@ -1,6 +1,6 @@
 (() => {
   const byId = id => document.getElementById(id);
-  const data = JSON.parse(byId("msbuild-graph-data").textContent);
+  const data = JSON.parse(byId("project-graph-data").textContent);
   const model = createReportModel(data);
   const originals = new Map(data.batches.map(batch => [batch.id, batch]));
   const claims = new Map(data.evidence.map(claim => [claim.id, claim]));

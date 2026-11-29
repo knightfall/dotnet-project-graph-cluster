@@ -12,7 +12,9 @@ namespace GraphCli.Tests
     [TestClass]
     public class ToolPackagingTests
     {
-        private const string PackageId = "msbuild-graph";
+        private const string PackageId = "Knightfall.ProjectGraph";
+        private const string CommandName = "project-graph";
+        private const string WorkerName = "project-graph-net472.exe";
         private const string TestVersion = "0.0.0-test.1";
         private const string ToolFolder = "tools/net10.0/any/";
 
@@ -46,11 +48,12 @@ namespace GraphCli.Tests
                     root, configure: start => start.Environment["NUGET_PACKAGES"] = cache);
                 try
                 {
-                    var exe = Path.Combine(toolPath, OperatingSystem.IsWindows() ? PackageId + ".exe" : PackageId);
+                    var exe = Path.Combine(toolPath, OperatingSystem.IsWindows() ? CommandName + ".exe" : CommandName);
                     string Run(string args, string workingDirectory = null) =>
                         CommandTests.RunProgram(exe, 0, args, workingDirectory ?? root);
                     foreach (var alias in new[] { "--version", "-v", "version" }) Assert.AreEqual(version, Run(alias).Trim());
-                    StringAssert.Contains(Run("--help"), "--version");
+                    var help = Run("--help");
+                    StringAssert.Contains(help, CommandName + " --version");
                     Run("validate --graph examples/v1/graph.json --plan examples/v1/plan.json", repo);
                     CommandTests.WriteTargetedSolution(root, "net10.0", false);
                     Run("capture Targets.sln --host dotnet --restore --property NuGetAudit=false --property UseSharedCompilation=false --max-cpu 1 --out captured");
@@ -62,7 +65,7 @@ namespace GraphCli.Tests
                     Assert.AreEqual(version, (string)metadata["toolVersion"]);
                     if (OperatingSystem.IsWindows() && Toolset.TryFindVisualStudio() != null)
                     {
-                        Assert.AreEqual(1, Directory.GetFiles(Path.Combine(toolPath, ".store"), "msbuild-graph-net472.exe", SearchOption.AllDirectories).Length);
+                        Assert.AreEqual(1, Directory.GetFiles(Path.Combine(toolPath, ".store"), WorkerName, SearchOption.AllDirectories).Length);
                         var probe = Run("probe tests/host/Web/Common.csproj", repo);
                         StringAssert.Contains(probe, "net472-host");
                         StringAssert.Contains(probe, @"WebApplications\Microsoft.WebApplication.targets");
@@ -87,9 +90,9 @@ namespace GraphCli.Tests
             }
 
             Required("README.md");
-            Required(ToolFolder + PackageId + ".dll");
-            Required(ToolFolder + "net472-host/msbuild-graph-net472.exe");
-            Required(ToolFolder + "net472-host/msbuild-graph-net472.exe.config");
+            Required(ToolFolder + CommandName + ".dll");
+            Required(ToolFolder + "net472-host/" + WorkerName);
+            Required(ToolFolder + "net472-host/" + WorkerName + ".config");
             var unexpected = archive.Entries.Where(entry => (entry.Name.StartsWith("Microsoft.Build", StringComparison.OrdinalIgnoreCase) &&
                 entry.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
                 !entry.Name.Equals("Microsoft.Build.Locator.dll", StringComparison.OrdinalIgnoreCase)) ||
@@ -99,8 +102,8 @@ namespace GraphCli.Tests
                 entry.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && entry.Name != "DotnetToolSettings.xml"));
             using var settings = Required(ToolFolder + "DotnetToolSettings.xml").Open();
             var command = XDocument.Load(settings).Descendants("Command").Single();
-            Assert.AreEqual(PackageId, (string)command.Attribute("Name"));
-            Assert.AreEqual(PackageId + ".dll", (string)command.Attribute("EntryPoint"));
+            Assert.AreEqual(CommandName, (string)command.Attribute("Name"));
+            Assert.AreEqual(CommandName + ".dll", (string)command.Attribute("EntryPoint"));
             using var nuspec = Required(PackageId + ".nuspec").Open();
             var metadata = XDocument.Load(nuspec).Root.Elements().Single(element => element.Name.LocalName == "metadata");
             string Metadata(string name) => metadata.Elements().Single(element => element.Name.LocalName == name).Value;

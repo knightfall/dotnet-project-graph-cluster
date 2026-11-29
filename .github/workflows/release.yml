@@ -72,13 +72,13 @@ jobs:
       - run: node --test tests/report/model.test.cjs
       - name: Pack and install the exact candidate
         run: |
-          $ErrorActionPreference = 'Stop'
+          . ./.github/release/Bundle.ps1
           $feed = Join-Path $env:RUNNER_TEMP release-feed
           $pack = & dotnet pack src/GraphCli/GraphCli.csproj -c Release --no-restore -o $feed "-p:Version=$env:PACKAGE_VERSION"
           $exit = $LASTEXITCODE
           $pack | Out-Host
           if ($exit -ne 0 -or "$pack" -match '\bNU5\d{3}\b') { throw 'Packing failed or reported a NU5xxx warning.' }
-          $env:GRAPH_TEST_TOOL_PACKAGE = Join-Path $feed "msbuild-graph.$env:PACKAGE_VERSION.nupkg"
+          $env:GRAPH_TEST_TOOL_PACKAGE = Join-Path $feed (Get-ReleasePackageFileName $env:PACKAGE_VERSION)
           "RELEASE_PACKAGE=$env:GRAPH_TEST_TOOL_PACKAGE" >> $env:GITHUB_ENV
           dotnet test -c Release --no-build --no-restore --filter FullyQualifiedName~ToolPackagingTests
       - name: Generate and validate SPDX SBOM and digests
@@ -308,7 +308,7 @@ jobs:
           Assert-ReleaseBundle $candidate $env:RELEASE_TAG $env:GITHUB_SHA $env:CANDIDATE_RUN $env:CANDIDATE_ATTEMPT $env:MANIFEST_SHA
           $version = Get-ReleaseVersion $env:RELEASE_TAG
           $feed = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP registry-feed)
-          $file = "msbuild-graph.$version.nupkg"
+          $file = Get-ReleasePackageFileName $version
           $package = Join-Path $feed.FullName $file
           $null = Receive-RegistryPackage $env:REGISTRY $version $package -Wait
           Assert-SamePackagePayload (Join-Path $candidate $file) $package
