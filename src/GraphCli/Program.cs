@@ -176,7 +176,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             ["graphSeconds"] = graphSeconds, ["planningAndValidationSeconds"] = timer.Elapsed.TotalSeconds,
                             ["captureResults"] = JArray.FromObject(graphEvidence.Captures)
                         };
-                        var sourceInfo = new SolutionFilterExport.Source(graphInput.Root, graphInput.Entry);
+                        var sourceInfo = new SolutionFilterExport.Source(graphInput.Root, graphInput.Entry, graphInput.Document["captures"] as JArray);
                         var solution = emitFilters && graphInventory.Mode == "solution" ? sourceInfo : null;
                         if (emitFilters && solution == null)
                             Console.Error.WriteLine("Solution filters require a solution input. Skipping .slnf export.");
@@ -211,7 +211,8 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                                 if (usedSource != null)
                                 {
                                     toolset = Toolset.RegisterSdk(Path.GetDirectoryName(usedSource.Entry));
-                                    exportMetadata = new JObject { ["inputRoot"] = usedSource.Root, ["inputEntry"] = usedSource.Entry };
+                                    exportMetadata = new JObject { ["inputRoot"] = usedSource.Root, ["inputEntry"] = usedSource.Entry,
+                                        ["captureSelections"] = usedSource.CaptureSelections.DeepClone() };
                                 }
                                 ReportExport.Write(reportPath, validatedSnapshot, plan, graph, validation, null, exportMetadata,
                                     filterSource, splitSource: splitSource, splitOptions: exportSplit);

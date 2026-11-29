@@ -508,11 +508,23 @@ namespace GraphCli
                 }
                 return;
             }
+            if (host.Kind == "msbuild" && PackageConfigs(relevant).Any())
+                properties = MsbuildRestoreProperties(properties, Values("--msbuild-arg"));
             if (targeted.Length == 0)
                 RestoreStep(host, entry, Arguments(selection, properties));
             else
                 foreach (var project in targeted)
                     RestoreStep(host, project.AbsolutePath, Arguments(ProjectSelection(project, selection), properties));
+        }
+
+        internal static SortedDictionary<string, string> MsbuildRestoreProperties(SortedDictionary<string, string> properties,
+            IEnumerable<string> arguments)
+        {
+            const string property = "RestorePackagesConfig";
+            if (properties.ContainsKey(property) || arguments.Any(argument => Regex.IsMatch(argument,
+                @"^[-/](?:p|property):(?:.*[,;])?\s*RestorePackagesConfig\s*=", RegexOptions.IgnoreCase)))
+                return properties;
+            return new SortedDictionary<string, string>(properties, properties.Comparer) { [property] = "true" };
         }
 
         private static Selection ProjectSelection(ProjectInSolution project, Selection solutionSelection) =>
