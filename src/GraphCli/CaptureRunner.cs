@@ -70,6 +70,8 @@ namespace GraphCli
             var host = Choice("--host", "auto", "auto", "msbuild", "dotnet");
             if (host == "dotnet" && options.ContainsKey("--msbuild") || host == "msbuild" && options.ContainsKey("--dotnet"))
                 throw new ArgumentException("--msbuild/--dotnet conflicts with the selected --host.");
+            if (host == "auto" && options.ContainsKey("--msbuild") && options.ContainsKey("--dotnet"))
+                throw new ArgumentException("Specify one executable override with --host auto.");
             if (options.ContainsKey("--selection") && (options.ContainsKey("--configuration") || options.ContainsKey("--platform")))
                 throw new ArgumentException("--selection cannot be combined with --configuration or --platform.");
             if (!int.TryParse(Value("--max-cpu", "4"), NumberStyles.None, CultureInfo.InvariantCulture, out var cpu) || cpu < 1)
@@ -117,12 +119,15 @@ namespace GraphCli
             directory = ReportExport.NewDestination(destination);
             // The .NET Framework CLI uses the installed MSBuild assemblies for solution and binlog metadata.
             Toolset.Register();
+            var revision = imports.Length == 0 ? GitRevision(root) : null;
+            if (revision != null && BuildEvidence.SourceMismatch(root, entry, revision, entireCheckout: true) != null)
+                revision = null;
             if (imports.Length > 0)
                 Import();
             else
                 Build();
-            var revision = imports.Length == 0 ? GitRevision(root) : null;
-            if (revision != null) manifest["sourceRevision"] = revision;
+            if (revision != null && BuildEvidence.SourceMismatch(root, entry, revision, entireCheckout: true) == null)
+                manifest["sourceRevision"] = revision;
             manifest["captureCheckout"] = checkout;
             manifest["toolchain"] = toolchain;
             var path = Path.Combine(directory, "capture.json");
@@ -394,8 +399,10 @@ namespace GraphCli
         {
             if (host == "auto")
             {
-                if (projects.Any(p => !IsSdkProject(p))) host = "msbuild";
-                else if (dotnet != null || FindDotnet() != null) host = "dotnet";
+                if (msbuild != null) host = "msbuild";
+                else if (dotnet != null) host = "dotnet";
+                else if (projects.Any(p => !IsSdkProject(p))) host = "msbuild";
+                else if (FindDotnet() != null) host = "dotnet";
                 else host = "msbuild";
             }
             return host == "dotnet" ? Dotnet(dotnet) : VisualStudio(msbuild);
@@ -544,7 +551,7 @@ namespace GraphCli
                 new string('\\', match.Groups[1].Length * 2 + (match.Groups[2].Length > 0 ? 1 : 0)) + match.Groups[2].Value) + "\"";
         }
 
-        private static string RelativeEntry(string root, string path) => Uri.UnescapeDataString(
+        internal static string RelativeEntry(string root, string path) => Uri.UnescapeDataString(
             new Uri(root.TrimEnd('\\', '/') + Path.DirectorySeparatorChar).MakeRelativeUri(new Uri(path)).ToString());
 
         private static string GitRevision(string root)

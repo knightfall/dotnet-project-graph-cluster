@@ -23,6 +23,7 @@ namespace GraphCli.Tests
         [DataRow("--host unknown", "Use --host")]
         [DataRow("--host dotnet --msbuild alternate.exe", "conflicts")]
         [DataRow("--host msbuild --dotnet alternate.exe", "conflicts")]
+        [DataRow("--msbuild alternate.exe --dotnet alternate.exe", "one executable override")]
         [DataRow("--selection Release|AnyCPU --configuration Debug", "cannot be combined")]
         [DataRow("--target App", "--target requires a solution input")]
         [DataRow("--property NotAnAssignment", "Expected Key=Value")]
@@ -128,6 +129,33 @@ namespace GraphCli.Tests
             CommandTests.RunProgram("dotnet", 0, "msbuild AppB/AppB.csproj /t:Rebuild /p:UseSharedCompilation=false /nr:false /bl:default.binlog", root);
             Run(0, "plan AppB/AppB.csproj --binlog default.binlog --out imported" + PlanOptions);
             var graph = JObject.Parse(File.ReadAllText(Path.Combine(root, "imported", "graph.json")));
+            Assert.AreEqual(2, graph["coverage"].Count());
+            Assert.IsTrue(graph["coverage"].All(row => (string)row["status"] == "observed"));
+        }
+
+        [TestMethod]
+        public void AutoHostHonorsAnExplicitExecutable()
+        {
+            File.WriteAllText(Path.Combine(root, "App.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+            StringAssert.Contains(Run(2, "capture App.csproj --msbuild nonexistent.exe --out result"),
+                "No executable for --msbuild");
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, "result")));
+        }
+
+        [TestMethod]
+        public void LiveCaptureReconcilesDirtyTrackedInputs()
+        {
+            CommandTests.WriteTargetedSolution(root, "net10.0", false);
+            CommandTests.RunProgram("git", 0, "init -q", root);
+            CommandTests.RunProgram("git", 0, "add -- Targets.sln Shared AppA AppB Outside", root);
+            CommandTests.RunProgram("git", 0, "-c user.name=Fixture -c user.email=fixture@example.invalid commit --no-gpg-sign -qm fixture", root);
+            Run(0, "capture AppB/AppB.csproj --host dotnet --restore --out clean" + BuildOptions);
+            Assert.AreEqual(40, ((string)Contracts.Read(Path.Combine(root, "clean", "capture.json"), "capture")["sourceRevision"]).Length);
+            File.AppendAllText(Path.Combine(root, "Shared", "Marker.cs"), "\npublic class AddedSinceCommit {}");
+            Run(0, "plan AppB/AppB.csproj --capture --host dotnet --out dirty" + PlanOptions + BuildOptions);
+            var manifest = Contracts.Read(Path.Combine(root, "dirty", "capture", "capture.json"), "capture");
+            Assert.IsNull(manifest["sourceRevision"]);
+            var graph = JObject.Parse(File.ReadAllText(Path.Combine(root, "dirty", "graph.json")));
             Assert.AreEqual(2, graph["coverage"].Count());
             Assert.IsTrue(graph["coverage"].All(row => (string)row["status"] == "observed"));
         }

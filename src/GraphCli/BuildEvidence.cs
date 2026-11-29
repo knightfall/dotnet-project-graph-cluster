@@ -60,7 +60,7 @@ namespace GraphCli
         public static EvidenceReport Read(CaptureInput input, InventoryData inventory)
         {
             var reader = new BuildEvidence(input, inventory);
-            var sourceError = reader.SourceMismatch();
+            var sourceError = SourceMismatch(input.Root, input.Entry, input.SourceRevision);
             foreach (var selection in input.Selections) reader.Reconcile(selection, sourceError);
             return reader.report;
         }
@@ -134,18 +134,18 @@ namespace GraphCli
             }
         }
 
-        private string SourceMismatch()
+        internal static string SourceMismatch(string root, string entry, string revision, bool entireCheckout = false)
         {
-            if (!Regex.IsMatch(input.SourceRevision ?? "", "^[a-fA-F0-9]{40}$")) return null;
+            if (!Regex.IsMatch(revision ?? "", "^[a-fA-F0-9]{40}$")) return null;
             // Captures can survive revisions that change the tool outside the input tree.
             // Include root MSBuild settings because an import can affect any project below.
-            var relative = ProjectPaths.Id(input.Root, input.Entry);
+            var relative = CaptureRunner.RelativeEntry(root, entry);
             var slash = relative.IndexOf('/');
-            var scope = slash < 0 ? "." : relative.Substring(0, slash);
+            var scope = entireCheckout || slash < 0 ? "." : relative.Substring(0, slash);
             var start = new ProcessStartInfo("git",
-                $"--no-optional-locks diff --name-only {input.SourceRevision} -- \"{scope}\" Directory.Build.props Directory.Build.targets Directory.Packages.props global.json")
+                $"--no-optional-locks --literal-pathspecs diff --name-only {revision} -- {CaptureRunner.Quote(scope)} Directory.Build.props Directory.Build.targets Directory.Packages.props global.json")
             {
-                WorkingDirectory = input.Root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+                WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
                 CreateNoWindow = true
             };
             try
@@ -155,13 +155,13 @@ namespace GraphCli
                     var stdout = process.StandardOutput.ReadToEndAsync();
                     var stderr = process.StandardError.ReadToEndAsync();
                     process.WaitForExit();
-                    if (process.ExitCode != 0) return $"Cannot verify capture revision {input.SourceRevision}: {stderr.Result.Trim()}";
-                    if (!string.IsNullOrWhiteSpace(stdout.Result)) return $"Input files differ from capture revision {input.SourceRevision}: {stdout.Result.Trim()}";
+                    if (process.ExitCode != 0) return $"Cannot verify capture revision {revision}: {stderr.Result.Trim()}";
+                    if (!string.IsNullOrWhiteSpace(stdout.Result)) return $"Input files differ from capture revision {revision}: {stdout.Result.Trim()}";
                 }
             }
             catch (System.ComponentModel.Win32Exception ex)
             {
-                return $"Cannot verify capture revision {input.SourceRevision}: {ex.Message}";
+                return $"Cannot verify capture revision {revision}: {ex.Message}";
             }
             return null;
         }
