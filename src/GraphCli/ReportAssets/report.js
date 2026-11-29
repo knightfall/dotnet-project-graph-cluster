@@ -190,17 +190,19 @@
       byId("spotlight-result").textContent = candidates.length ? "Several projects share that name. Select a path." : "Choose a project from the suggestions.";
       return;
     }
-    const projects = new Set([matched.id, ...model.ancestors.get(matched.id)]);
-    const batches = new Set([...projects].map(id => state.assignment.get(id)?.index).filter(index => index !== undefined));
-    spotlight = { id: matched.id, projects, batches };
-    selectedBatch = state.assignment.get(matched.id)?.index ?? null;
+    updateSpotlight(matched.id);
     if (selectedBatch !== null) editBatch = selectedBatch;
-    const unavailable = [...projects].filter(id => !state.assignment.has(id)).length;
-    byId("spotlight-result").textContent = batches.size + " batches / " + projects.size + " projects required to unblock " +
-      matched.name + (unavailable ? " · " + unavailable + " outside the schedule" : "");
     drawer = selectedBatch === null ? null : { kind: "batch", index: selectedBatch };
     renderDrawer();
     paintSelection();
+  }
+
+  function updateSpotlight(id) {
+    const { batches, projects, unavailable } = model.targetCone(id, plan, state);
+    spotlight = { id, batches };
+    selectedBatch = state.assignment.get(id)?.index ?? null;
+    byId("spotlight-result").textContent = batches.size + " batches / " + projects.size + " projects required to unblock " +
+      projectName(id) + (unavailable ? " · " + unavailable + " outside the schedule" : "");
   }
 
   function queueConnectors() {
@@ -416,6 +418,7 @@
     if (batch !== undefined) editBatch = batch;
     editMember = null;
     spotlight = null;
+    byId("spotlight-result").textContent = "";
     drawer = { kind: "evidence", from, to, edges: cell?.edges || [], upper: cell?.upper || false };
     highlightCell(position);
     renderDrawer();
@@ -556,10 +559,9 @@
   function changed() {
     state = model.analyze(plan);
     selectedBatch = editBatch;
-    spotlight = null;
     matrixFocus = null;
-    byId("spotlight-result").textContent = "";
-    if (drawer?.kind === "batch" && editBatch !== null) drawer = { kind: "batch", index: editBatch };
+    if (spotlight) updateSpotlight(spotlight.id);
+    if (drawer?.kind === "batch" && selectedBatch !== null) drawer = { kind: "batch", index: selectedBatch };
     else if (drawer?.kind !== "review") drawer = null;
     render();
   }
@@ -653,11 +655,12 @@
   byId("edit-batch").addEventListener("change", () => {
     editBatch = Number(byId("edit-batch").value);
     editMember = null;
-    selectedBatch = editBatch;
-    spotlight = null;
-    if (drawer?.kind === "batch") {
-      drawer = { kind: "batch", index: editBatch };
-      renderDrawer();
+    if (!spotlight) {
+      selectedBatch = editBatch;
+      if (drawer?.kind === "batch") {
+        drawer = { kind: "batch", index: editBatch };
+        renderDrawer();
+      }
     }
     renderEditor();
   });

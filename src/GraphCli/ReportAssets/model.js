@@ -173,5 +173,19 @@ function createReportModel(data) {
     return [];
   }
 
-  return { projects, inScope, reviews, eligible, ancestors, analyze };
+  function targetCone(id, plan, analysis) {
+    const projects = new Set([id, ...ancestors.get(id)]);
+    const batches = new Set();
+    let unavailable = 0;
+    for (const project of projects) {
+      const index = analysis.assignment.get(project)?.index;
+      if (index === undefined) unavailable++;
+      else for (const upstream of analysis.upstream[index]) batches.add(upstream);
+    }
+    for (const index of batches)
+      for (const member of plan.batches[index].members) projects.add(member);
+    return { batches, projects, unavailable };
+  }
+
+  return { projects, inScope, reviews, eligible, analyze, targetCone };
 }
