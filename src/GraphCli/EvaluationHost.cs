@@ -50,7 +50,7 @@ namespace GraphCli
         {
             Validate(mode, msbuild);
             return new EvaluationHost(Path.GetDirectoryName(paths[0]), msbuild != null || mode == "msbuild" ||
-                mode == "auto" && paths.Any(path => !CaptureRunner.IsSdkProject(path)), msbuild);
+                mode == "auto" && paths.Any(CaptureRunner.IsKnownLegacyProject), msbuild);
         }
 
         public static void Validate(string mode, string msbuild)
@@ -68,11 +68,11 @@ namespace GraphCli
             var selected = targets == null ? Array.Empty<string>() : Toolset.FindTargetsInSolution(solution, input.Root, targets);
             var projects = solution.ProjectsInOrder.Where(p => p.RelativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
                 selected.Contains(ProjectPaths.Id(input.Root, p.AbsolutePath), StringComparer.Ordinal)).ToArray();
-            return CaptureRunner.RelevantProjects(input.Entry, solution, projects).Any(path => !CaptureRunner.IsSdkProject(path));
+            return CaptureRunner.RelevantProjects(input.Entry, solution, projects).Any(CaptureRunner.IsKnownLegacyProject);
         }
 
         private static bool ProjectNeedsDesktop(string entry) =>
-            CaptureRunner.ReferencedProjects(new[] { entry }).Any(path => !CaptureRunner.IsSdkProject(path));
+            CaptureRunner.ReferencedProjects(new[] { entry }).Any(CaptureRunner.IsKnownLegacyProject);
 
         public string[] FindTargets(CaptureInput input, IEnumerable<string> targets)
         {

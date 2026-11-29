@@ -42,6 +42,11 @@ namespace GraphCli.Tests
                 Assert.AreEqual(4, graph["coverage"].Count());
                 Assert.IsTrue(graph["coverage"].All(row => (string)row["status"] == "observed"));
                 StringAssert.Contains(Run(2, "probe AppB/AppB.csproj --eval-host msbuild"), "evaluation worker is missing");
+                File.WriteAllText(Path.Combine(fixture, "Outside", "Outside.csproj"), "<Project><Broken></Project>");
+                var recovered = Run(0, "inventory Targets.sln --manifest captured/capture.json");
+                StringAssert.Contains(recovered, ".NET SDK");
+                StringAssert.Contains(recovered, "\"name\": \"AppB\"");
+                StringAssert.Contains(recovered, "Cannot evaluate outside/outside.csproj");
             }
             finally { Directory.Delete(fixture, true); }
         }

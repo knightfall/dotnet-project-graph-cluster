@@ -363,8 +363,9 @@ namespace GraphCli
                 var path = queue.Dequeue();
                 if (!visited.Add(path)) continue;
                 yield return path;
-                if (!File.Exists(path)) continue;
-                foreach (var reference in XDocument.Load(path).Descendants().Where(e => e.Name.LocalName == "ProjectReference"))
+                var project = ReadProjectForDiscovery(path);
+                if (project == null) continue;
+                foreach (var reference in project.Descendants().Where(e => e.Name.LocalName == "ProjectReference"))
                 {
                     var include = (string)reference.Attribute("Include");
                     if (include == null || include.IndexOfAny(new[] { '$', '@', '%', '*', '?', ';' }) >= 0
@@ -388,12 +389,27 @@ namespace GraphCli
             }
         }
 
-        internal static bool IsSdkProject(string path)
+        internal static bool IsSdkProject(string path) => DetectSdkProject(path) == true;
+
+        internal static bool IsKnownLegacyProject(string path) => DetectSdkProject(path) == false;
+
+        private static bool? DetectSdkProject(string path)
         {
-            if (!File.Exists(path)) return false;
-            var project = XDocument.Load(path).Root;
+            var project = ReadProjectForDiscovery(path);
+            if (project == null) return null;
             return HasSdkDeclaration(project) && !project.Descendants().Any(e => e.Name.LocalName == "Import" &&
                 Regex.IsMatch((string)e.Attribute("Project") ?? "", @"Microsoft\.(WebApplication|WebSite|CSharp|VisualBasic|Data\.Entity|Workflow)\.targets$", RegexOptions.IgnoreCase));
+        }
+
+        private static XElement ReadProjectForDiscovery(string path)
+        {
+            try { return XDocument.Load(path).Root; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Xml.XmlException)
+            {
+                // Inventory will report the project error. Ignoring unreadable XML here
+                // keeps discovery from masking healthy projects or guessing a desktop host.
+                return null;
+            }
         }
 
         private static bool HasSdkDeclaration(XElement project)
