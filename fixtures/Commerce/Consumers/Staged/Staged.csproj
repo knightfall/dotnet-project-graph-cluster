@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Exchange"><HintPath>..\..\stage\second\Exchange.dll</HintPath></Reference>
+  </ItemGroup>
+  <Target Name="StageExchange" BeforeTargets="ResolveAssemblyReferences">
+    <Copy SourceFiles="..\..\Binary\One\bin\$(Configuration)\net48\Exchange.dll" DestinationFiles="..\..\stage\first\Exchange.dll" />
+    <Copy SourceFiles="..\..\stage\first\Exchange.dll" DestinationFiles="..\..\stage\second\Exchange.dll" />
+  </Target>
+</Project>

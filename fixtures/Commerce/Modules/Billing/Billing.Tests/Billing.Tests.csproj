@@ -1,0 +1,18 @@
+<Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" />
+  <PropertyGroup>
+    <ProjectGuid>{ACA91F59-1B45-493C-A39E-000000000005}</ProjectGuid>
+    <AssemblyName>Billing.Tests</AssemblyName>
+    <OutputType>Library</OutputType>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Billing\Billing.csproj" />
+    <ProjectReference Include="..\Billing.Model\Billing.Model.csproj" />
+    <ProjectReference Include="..\..\..\Shared\TestHelpers\TestHelpers.csproj" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <Compile Include="Marker.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Exchange"><HintPath>..\..\Binary\One\bin\$(Configuration)\net48\Exchange.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

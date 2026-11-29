@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <ProjectReference Include="..\..\Billing\Billing\Billing.csproj" />
+  </ItemGroup>
+</Project>
