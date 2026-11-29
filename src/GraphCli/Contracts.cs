@@ -31,7 +31,14 @@ namespace GraphCli
                 return new JObject(obj.Properties().OrderBy(p => p.Name, StringComparer.Ordinal)
                     .Select(p => new JProperty(p.Name, Canonical(p.Value))));
             if (node is JArray array)
-                return new JArray(array.Select(Canonical).OrderBy(i => i.ToString(Formatting.None), StringComparer.Ordinal));
+            {
+                var elements = array.Select(Canonical);
+                // Witness paths and copy chains encode traversal order.
+                if (node.Parent is JProperty property &&
+                    (property.Name == "path" || property.Name == "witness" || property.Name == "copies"))
+                    return new JArray(elements);
+                return new JArray(elements.OrderBy(i => i.ToString(Formatting.None), StringComparer.Ordinal));
+            }
             return node.DeepClone();
         }
 

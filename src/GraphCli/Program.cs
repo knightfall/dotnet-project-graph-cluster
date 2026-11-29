@@ -12,6 +12,7 @@ namespace GraphCli
 msbuild-graph validate --graph <file> --plan <file>
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
 msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
+msbuild-graph graph <input.sln|input.csproj> --manifest <file> --phase <runtime|format> --max-batch-size <n> [--target <project>]
 msbuild-graph probe <project.csproj> [project.csproj ...]
 Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan with review items.";
 
@@ -47,6 +48,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         Toolset.Probe(paths);
                         return 0;
                     case "plan":
+                    case "graph":
                         if (args.Length < 2) throw new ArgumentException(Usage);
                         var input = Input(args[1], ".sln", ".csproj");
                         var options = Options(args, 2, "--manifest", "--max-batch-size", "--phase", "--out", "--target");
@@ -54,16 +56,27 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         if (phase != "runtime" && phase != "format") throw new ArgumentException("Use --phase runtime or format.");
                         if (!int.TryParse(Required(options, "--max-batch-size"), NumberStyles.None, CultureInfo.InvariantCulture, out var cap) || cap < 1)
                             throw new ArgumentException("--max-batch-size requires a positive integer.");
-                        Required(options, "--out");
+                        if (args[0] == "plan") Required(options, "--out");
                         var manifestPath = Path.GetFullPath(Required(options, "--manifest"));
                         var manifest = Contracts.Read(manifestPath, "capture");
                         var root = (string)manifest["repositoryRoot"];
                         root = root == null ? ProjectPaths.Root(input) : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(manifestPath), root));
+                        string targetId = null;
                         if (options.TryGetValue("--target", out var target))
                         {
                             if (!input.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("--target requires a solution input.");
                             toolset = Toolset.Register();
-                            Toolset.FindTarget(input, root, target);
+                            targetId = Toolset.FindTarget(input, root, target);
+                        }
+                        if (args[0] == "graph")
+                        {
+                            var graphInput = CaptureInput.Open(input, manifestPath);
+                            if (toolset == null) toolset = Toolset.Register();
+                            Console.Error.WriteLine(toolset);
+                            var graphInventory = InventoryReader.Read(graphInput);
+                            var graphEvidence = BuildEvidence.Read(graphInput, graphInventory);
+                            Console.WriteLine(SchedulingGraph.Create(graphInventory, graphEvidence, targetId, phase, cap));
+                            return 0;
                         }
                         throw new InvalidOperationException("Plan generation requires the inventory and planner stages (T03–T08).");
                     case "validate":
