@@ -18,5 +18,6 @@ A legal partition can still be a poor modernisation plan. The pilot should answe
 
 - T06 verifies all pilot plans. Each in-scope project is scheduled or has an attributed review reason. A repeat run reproduces the same stable outputs.
 - Each source fact and representative edge is accounted for, or has a documented discrepancy that the reviewer can reproduce. A discrepancy affecting order or coverage keeps pilot acceptance open.
+- Include the targeting-pack and web workload inventory from the successful T02 build. For any propagated review item, trace the summary count to the distinct affected projects and back to the direct cause. Use the overlap fixture when the pilot contains no shared cause.
 - A reviewer can describe a first actionable batch and what establishes that consumers will keep building, including any compatibility checks needed. Record the first three judgements, or explain why fewer than three actionable batches exist and address that gap before claiming success.
 - Include the capture recipe, digests, results and selected traces in the pilot record. If the same regrouping recurs across batches, describe it as a concrete benchmark for constrained merging. The second algorithm gets its own implementation proposal once there is evidence to evaluate it.

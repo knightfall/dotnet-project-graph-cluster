@@ -8,6 +8,8 @@ Start with one clustering algorithm, Frontier Greedy. It can put a library and i
 
 Use the same planner for three entry points. A solution run inventories solution members and follows their required project references. A project run follows prerequisites from that project and states its limited view of downstream consumers. A solution run with a target retains the solution inventory for impact analysis and schedules only the target and its prerequisites.
 
+Use a single Windows x64 `net48` CLI for the Orchard pilot. T01 proves both legacy web imports and compatible SDK-style imports resolve using the selected Visual Studio MSBuild installation.
+
 ## Task order and deliverables
 
 Each row is a separately reviewable implementation change. T03 and T04 need the small fixtures from T02. Only T09 needs its successful Orchard capture. Work on the planner can therefore continue while a pilot restore or toolchain issue is being resolved.
@@ -25,7 +27,7 @@ Each row is a separately reviewable implementation change. T03 and T04 need the 
 | [T09 · Run the Orchard acceptance review](09-orchard-acceptance.md) | T02, T08 | Reproducible run, evidence traces and first-three-batches review |
 | [T10 · Check an agreed plan in CI](10-agreed-plan-ci.md) | T09, owner-approved baseline | Follow-up after Milestone 1 acceptance |
 
-## Proposed decisions for Neon and the maintainers
+## Agreed planning decisions
 
 - **Batch size.** Start the pilot at four changed projects and compare it with a cap of two. A dedicated test project counts when changed. A test suite that only needs to run is a validation action.
 - **Configuration coverage.** Build one schedule that respects all selected CI contexts. Preserve evidence per context. An intentional exclusion differs from an expected build missing from the log.
