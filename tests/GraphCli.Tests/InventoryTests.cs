@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json.Linq;
 
@@ -28,6 +29,126 @@ namespace GraphCli.Tests
 
         private static JToken Named(JObject inventory, string name) =>
             inventory["projects"].Single(p => (string)p["name"] == name);
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void SingleTargetSdkDependencyHasOneEvaluationAcrossInnerBuilds(bool recover)
+        {
+            var root = WriteFrameworkFixture(recover);
+            try
+            {
+                var inventory = Inventory(root, "Mixed.sln", "Release");
+                Assert.AreEqual(recover, inventory["diagnostics"].Any());
+                var dependency = Named(inventory, "Library")["evaluations"].Single();
+                Assert.AreEqual("netstandard2.0", (string)dependency["framework"]);
+                Assert.IsNull(dependency["globalProperties"]["TargetFramework"]);
+                var consumer = Named(inventory, "Consumer")["evaluations"];
+                Assert.AreEqual(1, consumer.Count(e => (bool)e["outer"]));
+                CollectionAssert.AreEquivalent(new[] { "net48", "netstandard2.0" },
+                    consumer.Where(e => !(bool)e["outer"]).Select(e => (string)e["framework"]).ToArray());
+                foreach (var reference in consumer.Where(e => !(bool)e["outer"]).SelectMany(e => e["references"])
+                    .Where(r => (string)r["project"] == "library.csproj"))
+                    Assert.AreEqual((string)dependency["id"], (string)reference["referencedEvaluations"].Single());
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [DataTestMethod]
+        [DataRow("SetTargetFramework='TargetFramework=netstandard2.0'", "netstandard2.0")]
+        [DataRow("AdditionalProperties='TargetFramework=netstandard2.0'", "netstandard2.0")]
+        [DataRow("SetTargetFramework='TargetFramework=net48' GlobalPropertiesToRemove='targetFramework'", null)]
+        public void RecoveryKeepsOnlyIntentionalFrameworkOverrides(string metadata, string expectedOverride)
+        {
+            var root = WriteFrameworkFixture(true);
+            try
+            {
+                var consumerFile = Path.Combine(root, "Consumer.csproj");
+                File.WriteAllText(consumerFile, File.ReadAllText(consumerFile)
+                    .Replace("Include=\"Library.csproj\"", "Include=\"Library.csproj\" " + metadata));
+                var inventory = Inventory(root, "Mixed.sln", "Release");
+                var library = Named(inventory, "Library")["evaluations"].ToDictionary(e => (string)e["id"]);
+                Assert.AreEqual(expectedOverride == null ? 1 : 2, library.Count);
+                var consumerReferences = Named(inventory, "Consumer")["evaluations"].SelectMany(e => e["references"])
+                    .Where(r => (string)r["project"] == "library.csproj").ToList();
+                Assert.AreEqual(3, consumerReferences.Count);
+                foreach (var reference in consumerReferences)
+                {
+                    var evaluation = library[(string)reference["referencedEvaluations"].Single()];
+                    Assert.AreEqual(expectedOverride, (string)evaluation["globalProperties"]["TargetFramework"]);
+                }
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [TestMethod]
+        public void TargetedRebuildObservesSingleTargetSdkDependencyInRecovery()
+        {
+            var root = WriteFrameworkFixture(true);
+            try
+            {
+                CommandTests.RunProgram("dotnet", 0, "restore Consumer.csproj -p:NuGetAudit=false", root);
+                CommandTests.RunProgram("dotnet", 0,
+                    "msbuild Mixed.sln /t:Consumer:Rebuild /p:Configuration=Release \"/p:Platform=Any CPU\" /bl:build.binlog /nr:false", root);
+                File.WriteAllText(Path.Combine(root, "capture.json"), new JObject
+                {
+                    ["kind"] = "capture", ["schemaVersion"] = 1, ["repositoryRoot"] = ".", ["entryPoint"] = "Mixed.sln",
+                    ["captures"] = new JArray(new JObject
+                    {
+                        ["id"] = "release", ["entryPoint"] = "Mixed.sln", ["configuration"] = "Release",
+                        ["platform"] = "Any CPU", ["targets"] = new JArray("Consumer:Rebuild"), ["logPath"] = "build.binlog"
+                    })
+                }.ToString());
+                var evidence = JObject.Parse(CommandTests.Run(0, "evidence Mixed.sln --manifest capture.json", root, true));
+                Assert.AreEqual("matched", (string)evidence["captures"].Single()["status"]);
+                var coverage = evidence["coverage"].Where(c => (string)c["project"] == "library.csproj").Single();
+                Assert.AreEqual("observed", (string)coverage["status"], coverage.ToString());
+                var consumer = evidence["coverage"].Where(c => (string)c["project"] == "consumer.csproj").ToList();
+                Assert.AreEqual(2, consumer.Count);
+                Assert.IsTrue(consumer.All(c => (string)c["status"] == "observed"), new JArray(consumer).ToString());
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        private static string WriteFrameworkFixture(bool recover)
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "inventory-frameworks-" + Guid.NewGuid())).FullName;
+            File.WriteAllText(Path.Combine(root, "Consumer.csproj"), @"<Project Sdk=""Microsoft.NET.Sdk"">
+  <PropertyGroup><TargetFrameworks>net48;netstandard2.0</TargetFrameworks></PropertyGroup>
+  <ItemGroup><ProjectReference Include=""Library.csproj"" /></ItemGroup>
+</Project>");
+            File.WriteAllText(Path.Combine(root, "Library.csproj"), @"<Project Sdk=""Microsoft.NET.Sdk"">
+  <PropertyGroup><TargetFramework>netstandard2.0</TargetFramework></PropertyGroup>
+</Project>");
+            File.WriteAllText(Path.Combine(root, "Directory.Build.props"), @"<Project>
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>");
+            File.WriteAllText(Path.Combine(root, "Marker.cs"), "public class Marker { }");
+            var names = recover ? new[] { "Consumer", "Library", "Broken" } : new[] { "Consumer", "Library" };
+            if (recover) File.WriteAllText(Path.Combine(root, "Broken.csproj"), @"<Project><Import Project=""Missing.targets"" /></Project>");
+            var projects = names.ToDictionary(name => name, _ => Guid.NewGuid().ToString("B").ToUpperInvariant());
+            var solution = new StringBuilder("Microsoft Visual Studio Solution File, Format Version 12.00\r\n");
+            foreach (var name in names)
+                solution.AppendLine($@"Project(""{{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}}"") = ""{name}"", ""{name}.csproj"", ""{projects[name]}""
+EndProject");
+            solution.AppendLine(@"Global
+  GlobalSection(SolutionConfigurationPlatforms) = preSolution
+    Release|Any CPU = Release|Any CPU
+  EndGlobalSection
+  GlobalSection(ProjectConfigurationPlatforms) = postSolution");
+            foreach (var id in projects.Values)
+            {
+                solution.AppendLine($"    {id}.Release|Any CPU.ActiveCfg = Release|Any CPU");
+                solution.AppendLine($"    {id}.Release|Any CPU.Build.0 = Release|Any CPU");
+            }
+            solution.AppendLine("  EndGlobalSection").AppendLine("EndGlobal");
+            File.WriteAllText(Path.Combine(root, "Mixed.sln"), solution.ToString());
+            return root;
+        }
 
         [TestMethod]
         public void SolutionMatchesTheIndependentCommerceTable()

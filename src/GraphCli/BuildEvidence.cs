@@ -194,6 +194,10 @@ namespace GraphCli
                 .All(p => execution.Properties.TryGetValue(p.Key, out var value) && PropertyMatches(p.Key, p.Value, input.Remap(value)))).ToList();
             var exact = matches.Where(e => !execution.Properties.TryGetValue("TargetFramework", out var framework) ||
                 !string.IsNullOrEmpty(framework) && PathComparer.Equals(framework, e.Framework)).ToList();
+            // An explicit framework invocation can also match a project's default framework.
+            // Prefer the evaluation with the actual global property when it exists.
+            var explicitFramework = exact.Where(e => e.GlobalProperties.ContainsKey("TargetFramework")).ToList();
+            if (explicitFramework.Count > 0) exact = explicitFramework;
             if (exact.Count == 1) return exact[0];
             var outer = exact.Where(e => e.Outer).ToList();
             return outer.Count == 1 ? outer[0] : null;
