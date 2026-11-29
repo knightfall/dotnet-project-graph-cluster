@@ -28,9 +28,10 @@ namespace GraphCli
     internal sealed class PlanningProject
     {
         public string Id, Module, Role, Breadth;
-        public string[] ProductionReferences, TestModules, Risks, EvidenceIds;
+        public string[] Subjects, ProductionReferences, TestModules, Risks, EvidenceIds;
 
         public bool IsProduction => string.IsNullOrEmpty(Role) || Role == "production";
+        public string[] PrimaryTargets => Subjects.Length > 0 ? Subjects : ProductionReferences;
 
         public static Dictionary<string, PlanningProject> Read(JObject graph) =>
             graph["projects"].ToDictionary(p => (string)p["id"], p =>
@@ -40,6 +41,7 @@ namespace GraphCli
                 {
                     Id = (string)p["id"], Module = (string)p["module"],
                     Role = (string)test?["role"], Breadth = (string)test?["breadth"],
+                    Subjects = Values(test?["subjects"]),
                     ProductionReferences = Values(test?["productionReferences"]), TestModules = Values(test?["modules"]),
                     Risks = ((JArray)p["risks"] ?? new JArray()).Select(r => (string)r["kind"]).Distinct(StringComparer.Ordinal)
                         .OrderBy(r => r, StringComparer.Ordinal).ToArray(),
@@ -121,18 +123,26 @@ namespace GraphCli
         private static (int Rank, MemberDecision Decision) Rank(PlanningProject seed, PlanningProject candidate,
             List<PlanningProject> members, DirectedGraph graph, ILookup<(string, string), JToken> edges)
         {
-            if (seed.Module == null || !seed.IsProduction) return default;
-            var direct = members.Where(p => p.IsProduction && (graph.Before(candidate.Id).Contains(p.Id) ||
-                graph.Before(p.Id).Contains(candidate.Id))).Select(p => p.Id).ToArray();
-            if (candidate.Role == "test" && candidate.Breadth == "dedicated" && candidate.TestModules.Contains(seed.Module))
+            if (!seed.IsProduction) return default;
+            if (candidate.Role == "test" && candidate.Breadth == "dedicated")
             {
-                var production = members.Where(p => p.IsProduction && candidate.ProductionReferences.Contains(p.Id))
-                    .Select(p => p.Id).ToArray();
-                if (production.Length > 0)
-                    return (1, Decision(candidate, seed, "Dedicated tests directly reference this batch's production projects.",
-                        production, candidate.EvidenceIds));
+                var matchByModule = seed.Module != null && candidate.TestModules.Contains(seed.Module);
+                var matchBySubject = candidate.Subjects.Length == 1 &&
+                    members.Any(p => p.IsProduction && candidate.Subjects[0] == p.Id);
+                if (matchByModule || matchBySubject)
+                {
+                    var targets = candidate.PrimaryTargets;
+                    var production = members.Where(p => p.IsProduction && targets.Contains(p.Id))
+                        .Select(p => p.Id).ToArray();
+                    if (production.Length > 0)
+                        return (1, Decision(candidate, seed, "Dedicated tests directly reference this batch's production projects.",
+                            production, candidate.EvidenceIds));
+                }
             }
 
+            if (seed.Module == null) return default;
+            var direct = members.Where(p => p.IsProduction && (graph.Before(candidate.Id).Contains(p.Id) ||
+                graph.Before(p.Id).Contains(candidate.Id))).Select(p => p.Id).ToArray();
             if (!candidate.IsProduction || seed.Module != candidate.Module ||
                 members.Any(p => p.IsProduction && !candidate.Risks.SequenceEqual(p.Risks))) return default;
             if (direct.Length > 0)
@@ -161,7 +171,7 @@ namespace GraphCli
         {
             var tests = eligible.Where(id => !assigned.Contains(id) && waiting[id] > 0 &&
                 projects[id].Role == "test" && projects[id].Breadth == "dedicated" &&
-                projects[id].ProductionReferences.Contains(seed.Id)).OrderBy(id => id, StringComparer.Ordinal).FirstOrDefault();
+                projects[id].PrimaryTargets.Contains(seed.Id)).OrderBy(id => id, StringComparer.Ordinal).FirstOrDefault();
             if (tests != null)
             {
                 var missing = graph.Before(tests).Where(id => !assigned.Contains(id));
