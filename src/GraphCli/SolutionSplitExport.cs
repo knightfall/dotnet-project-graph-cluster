@@ -123,7 +123,7 @@ namespace GraphCli
             return exports;
         }
 
-        private static bool IsTest(JToken project) => PlanGraph.Value(project["test"]?["role"]) != null ||
+        private static bool IsTest(JToken project) => PlanGraph.Value(project["test"]?["role"]) == "test" ||
             PlanGraph.Value(project["disposition"]) == "test";
 
         private static string Number(int number) => number.ToString(CultureInfo.InvariantCulture);
