@@ -172,4 +172,20 @@ The [approved Orchard baseline](baseline/orchard/README.md) records the exact pa
 
 On Windows, run `dotnet pack src/GraphCli/GraphCli.csproj -c Release -o artifacts/nupkg` to create a package with the bundled desktop evaluation worker. The Release test suite installs its own package from a temporary local feed. Set `GRAPH_TEST_TOOL_PACKAGE` to an absolute `.nupkg` path and run `dotnet test -c Release --filter FullyQualifiedName~ToolPackagingTests` to check a specific package.
 
-Windows CI runs the full suite, installs the resulting package from a local feed, and uploads the tested package. Set the repository's `NUGET_API_KEY` Actions secret to a key scoped to the package before publishing. If the repository adopts NuGet Trusted Publishing, configure the matching NuGet policy and replace the API-key step with the OIDC login flow. Push a release tag such as `v0.2.0` or `v0.2.0-preview.1`, or manually run the release workflow for an existing tag. The workflow verifies the tagged build and installed tool, publishes to NuGet.org, and attaches the package to the GitHub release.
+Windows CI uses locked NuGet dependencies, runs both test suites, installs the packed tool from a local feed, and uploads the tested package. The **Package release** workflow also audits direct and transitive dependencies and generates an SPDX 2.2 SBOM for the package contents.
+
+Before the first production release, configure these controls:
+
+- In GitHub, configure the `production` environment with required reviewers, a custom branch policy for `main` only, and administrator bypass disabled. Protect `v*` tags with active rules restricting creation to authorized maintainers and blocking updates and deletions. Enable [immutable releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) to lock the published release assets and tag.
+- In NuGet.org, configure [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for owner `knightfall`, repository `dotnet-project-graph-cluster`, workflow `release.yml`, and environment `production`. Scope it to `msbuild-graph` and allow new package creation for the first version. GitHub Actions exchanges an OIDC identity for a short-lived publish credential. GitHub Packages uses the repository's workflow token.
+
+Create a protected version tag such as `v0.2.0-preview.1` at the current green `main` commit. Manually dispatch **Package release** from `main` with the tag. The default build produces a candidate with the tested package, SBOM, validation report, and a SHA-256 manifest. Review the candidate and note its run ID, attempt, and manifest digest from the run summary. To publish those exact bytes, dispatch again from the same commit with `publish` enabled and all three candidate fields populated. The workflow checks the tag, CI, and candidate before requesting production approval.
+
+After approval, the workflow signs and verifies Sigstore provenance for the release files and a separate signed SPDX attestation for the package. It publishes the package to NuGet.org and GitHub Packages, checks both downloads against the candidate, verifies the NuGet.org repository signature, and installs and smoke-tests each download before announcing the GitHub release. To resume a partial publication, reuse the same candidate and manifest digest.
+
+The GitHub release includes the original package, SBOM, validation report, manifest, and both signature bundles. To check the downloaded package and its SBOM with GitHub CLI, run the following with the release commit and package filename substituted:
+
+```powershell
+gh attestation verify <package.nupkg> --bundle provenance.sigstore.json --repo knightfall/dotnet-project-graph-cluster --signer-workflow knightfall/dotnet-project-graph-cluster/.github/workflows/release.yml --source-ref refs/heads/main --source-digest <release-commit> --deny-self-hosted-runners
+gh attestation verify <package.nupkg> --bundle sbom.sigstore.json --predicate-type https://spdx.dev/Document --repo knightfall/dotnet-project-graph-cluster --signer-workflow knightfall/dotnet-project-graph-cluster/.github/workflows/release.yml --source-ref refs/heads/main --source-digest <release-commit> --deny-self-hosted-runners
+```
