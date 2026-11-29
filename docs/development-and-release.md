@@ -102,15 +102,9 @@ Configure these controls before the first production release:
    - Add a **separate** active `v*` tag ruleset with an **empty bypass list** preventing **updates and deletions**.
    - Enable [immutable releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) to lock published release assets and tags.
 
-2. **Dedicated ruleset-verification GitHub App**
-   - Install a dedicated GitHub App on this repository only, with repository permissions:
-     - **Administration: write** (required by the [GitHub ruleset API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset) so bypass actor lists are visible)
-     - **Actions: read**
-     - **Contents: read**
-   - In the `production` environment, set:
-     - Variable `RELEASE_RULESET_APP_CLIENT_ID`
-     - Secret `RELEASE_RULESET_APP_PRIVATE_KEY`
-   - After production approval, the workflow mints a short-lived installation token to verify that update and deletion bypass lists are visibly empty before publishing.
+2. **Manual tag ruleset review**
+   - Before each production approval, inspect the active `v*` tag rulesets in repository settings. Confirm that the separate update and deletion restrictions cover all version tags and have empty bypass lists.
+   - The workflow checks that matching restrictions exist but cannot verify bypass lists with its read-only token. This check depends on the reviewer.
 
 3. **NuGet.org Trusted Publishing**
    - Configure [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for:
@@ -131,7 +125,7 @@ Configure these controls before the first production release:
      - **Candidate attempt** (`candidate_attempt`)
      - **SHA-256 of `release.json`** (`candidate_manifest_sha256`)
 3. **Publish those exact bytes:** Dispatch **Package release** again from the same `main` commit with `publish: true` and all three candidate fields populated.
-   - Verifies the tag, CI status, and candidate integrity before pausing for `production` environment approval.
+   - Verifies the tag, CI status, and candidate integrity before pausing for `production` environment approval. The reviewer must also inspect the tag ruleset bypass lists before approving.
    - After approval, signs and verifies Sigstore provenance for the release files and a separate signed SPDX attestation for the package, publishes to NuGet.org and GitHub Packages, verifies both downloads against the candidate, checks the NuGet.org repository signature, installs and smoke-tests each download, and publishes the GitHub release.
    - To resume a partial publication, re-dispatch with the same candidate run ID, attempt, and manifest digest.
 
@@ -157,3 +151,4 @@ gh attestation verify <package.nupkg> `
   --source-digest <release-commit> `
   --deny-self-hosted-runners
 ```
+
