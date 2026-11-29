@@ -13,7 +13,7 @@ On a Windows machine with the toolchain in the [capture record](../../docs/pilot
 $candidate = '../orchard-candidate'
 $revision = git -C $candidate rev-parse HEAD
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$cli = './src/GraphCli/bin/Release/net48/msbuild-graph.exe'
+$cli = './src/GraphCli/bin/Release/net10.0/project-graph.exe'
 ./scripts/Capture.ps1 -Corpus Orchard -Checkout $candidate -ExpectedOrchardRevision $revision -Out artifacts/orchard-candidate-capture
 ./scripts/CheckAgreedPlan.ps1 -Cli $cli -BaselineGraph baseline/orchard/graph.json -BaselinePlan baseline/orchard/plan.json -CandidateEntry "$candidate/src/Orchard.sln" -CandidateManifest artifacts/orchard-candidate-capture/solution.json -Out artifacts/orchard-ci-check
 ```

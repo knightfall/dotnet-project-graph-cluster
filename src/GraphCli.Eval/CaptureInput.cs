@@ -58,9 +58,10 @@ namespace GraphCli
         public string Remap(string value)
         {
             if (string.IsNullOrEmpty(OriginalRoot) || string.IsNullOrEmpty(value)) return value;
-            var prefix = OriginalRoot.TrimEnd('\\', '/') + "\\";
-            return value.Replace('/', '\\').StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                ? Path.Combine(Root, value.Substring(prefix.Length)) : value;
+            var prefix = OriginalRoot.TrimEnd('\\', '/').Replace('\\', '/') + "/";
+            if (!value.Replace('\\', '/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return value;
+            return Path.Combine(Root, value.Substring(prefix.Length).Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar));
         }
     }
 
@@ -73,6 +74,8 @@ namespace GraphCli
         public string LogPath { get; set; }
         public string Sha256 { get; set; }
         public string[] Targets { get; set; }
+        public string[] ImplicitSelectionProperties { get; set; }
+        public JObject Toolchain { get; set; }
         public SortedDictionary<string, string> GlobalProperties { get; set; }
     }
 }

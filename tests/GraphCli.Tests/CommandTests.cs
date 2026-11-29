@@ -16,13 +16,14 @@ namespace GraphCli.Tests
 
         internal static string Run(int expectedExit, string arguments, string workingDirectory = null, bool stdoutOnly = false)
         {
-            var executable = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "msbuild-graph.exe");
+            var executable = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, OperatingSystem.IsWindows() ? "project-graph.exe" : "project-graph");
             return RunProgram(executable, expectedExit, arguments, workingDirectory, stdoutOnly);
         }
 
-        internal static string RunProgram(string executable, int expectedExit, string arguments, string workingDirectory, bool stdoutOnly = false)
+        internal static string RunProgram(string executable, int expectedExit, string arguments, string workingDirectory, bool stdoutOnly = false,
+            Action<ProcessStartInfo> configure = null)
         {
-            using (var process = Process.Start(new ProcessStartInfo(executable, arguments)
+            var start = new ProcessStartInfo(executable, arguments)
             {
                 WorkingDirectory = workingDirectory ?? Root,
                 UseShellExecute = false,
@@ -30,16 +31,23 @@ namespace GraphCli.Tests
                 RedirectStandardOutput = true,
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
-            }))
+            };
+            // Persistent build servers can keep a captured stdout/stderr pipe open after the command exits.
+            start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+            start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            start.Environment["UseSharedCompilation"] = "false";
+            configure?.Invoke(start);
+            using (var process = Process.Start(start))
             {
                 var stdout = process.StandardOutput.ReadToEndAsync();
                 var stderr = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(60000))
                 {
-                    process.Kill();
+                    process.Kill(entireProcessTree: true);
                     Assert.Fail("Timed out: " + arguments);
                 }
-                Task.WaitAll(stdout, stderr);
+                if (!Task.WaitAll(new Task[] { stdout, stderr }, TimeSpan.FromSeconds(10)))
+                    Assert.Fail("Child process output did not close: " + arguments);
                 var output = stdout.Result + stderr.Result;
                 Assert.AreEqual(expectedExit, process.ExitCode, output);
                 return stdoutOnly ? stdout.Result : output;
@@ -131,10 +139,11 @@ namespace GraphCli.Tests
             }.ToString());
         }
 
-        internal static void WriteTargetedSolution(string root)
+        internal static void WriteTargetedSolution(string root, string framework = "net48", bool includeBroken = true)
         {
             string GuidFor(int project) => $"{{21A457AB-2ACC-4426-8401-000000000{project:000}}}";
-            var projects = new[] { "Shared", "AppA", "AppB", "Outside", "Broken" };
+            var projects = includeBroken ? new[] { "Shared", "AppA", "AppB", "Outside", "Broken" } :
+                new[] { "Shared", "AppA", "AppB", "Outside" };
             var solution = new StringBuilder("Microsoft Visual Studio Solution File, Format Version 12.00\r\n");
             for (var i = 0; i < projects.Length; i++)
             {
@@ -151,7 +160,7 @@ namespace GraphCli.Tests
                 var items = reference == null ? "" : $@"<ItemGroup><ProjectReference Include=""..\{reference}\{reference}.csproj"" /></ItemGroup>";
                 var fail = name == "Broken" ? @"<Target Name=""ExpectedFailure"" BeforeTargets=""CoreCompile""><Error Text=""Unrelated fixture failure"" /></Target>" : "";
                 File.WriteAllText(Path.Combine(directory, $"{name}.{extension}"), $@"<Project Sdk=""Microsoft.NET.Sdk"">
-  <PropertyGroup><TargetFramework>net48</TargetFramework></PropertyGroup>
+  <PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup>
   {items}{fail}
 </Project>");
                 if (extension == "csproj") File.WriteAllText(Path.Combine(directory, "Marker.cs"), $"public class {name}Marker {{ }}");
@@ -178,7 +187,7 @@ EndGlobal");
         }
 
         [TestMethod]
-        public void EvaluatesWebAndSdkImportsInOneProcess()
+        public void EvaluatesMixedWebAndSdkInputsInDesktopWorker()
         {
             // Optional local SDK pin for machines with side-by-side SDKs.
             var folder = Path.Combine(Path.GetTempPath(), "graph-probe-" + Guid.NewGuid());
@@ -200,6 +209,7 @@ EndGlobal");
                         "{\"sdk\":{\"version\":\"" + sdk + "\",\"rollForward\":\"disable\"}}");
                 }
                 var output = Run(0, @"probe Web\Common.csproj Sdk\Common.csproj", folder);
+                StringAssert.Contains(output, "net472-host");
                 StringAssert.Contains(output, "x64");
                 StringAssert.Contains(output, @"WebApplications\Microsoft.WebApplication.targets");
                 StringAssert.Contains(output, "Compile Marker.cs from");

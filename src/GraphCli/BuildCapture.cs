@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -77,6 +78,12 @@ namespace GraphCli
                             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                             : new Dictionary<string, string>(started.GlobalProperties, StringComparer.OrdinalIgnoreCase)
                     };
+                    if (started.Properties != null)
+                        foreach (var property in started.Properties.OfType<DictionaryEntry>())
+                            if (property.Key is string key && property.Value is string value &&
+                                (key.Equals("Configuration", StringComparison.OrdinalIgnoreCase) ||
+                                 key.Equals("Platform", StringComparison.OrdinalIgnoreCase)))
+                                project.SelectionProperties[key] = value;
                     Projects.Add(project);
                     projects[projectKey] = project;
                 }
@@ -147,6 +154,7 @@ namespace GraphCli
         public string Path, Key, Parent, Targets, Id;
         public bool? Succeeded;
         public Dictionary<string, string> Properties;
+        public readonly Dictionary<string, string> SelectionProperties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public Evaluation Evaluation;
     }
 

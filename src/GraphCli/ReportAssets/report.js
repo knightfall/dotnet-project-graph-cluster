@@ -1,6 +1,6 @@
 (() => {
   const byId = id => document.getElementById(id);
-  const data = JSON.parse(byId("msbuild-graph-data").textContent);
+  const data = JSON.parse(byId("project-graph-data").textContent);
   const model = createReportModel(data);
   const originals = new Map(data.batches.map(batch => [batch.id, batch]));
   const claims = new Map(data.evidence.map(claim => [claim.id, claim]));
@@ -461,6 +461,7 @@
         filter.href = "slnf/" + encodeURIComponent(original.slnf);
         content.append(element("h3", "Solution filter"), filter);
       }
+      if (same) appendSplitSolutions(content, original.splitSolutions);
     } else if (drawer.kind === "evidence") {
       title.textContent = "Dependency evidence";
       content.append(element("p", projectName(drawer.from) + " → " + projectName(drawer.to), "mono"));
@@ -594,6 +595,22 @@
   for (const tab of document.querySelectorAll("[data-view]"))
     tab.addEventListener("click", () => showView(tab.dataset.view));
   const source = data.summary.entryPoint;
+  function appendSplitSolutions(container, solutions) {
+    if (!solutions?.length) return;
+    const items = element("ul");
+    for (const solution of solutions) {
+      if (solution.format !== "sln" && solution.format !== "slnx") continue;
+      const link = element("a", solution.filename, "mono");
+      link.href = (solution.format === "sln" ? "sln/" : "slnx/") + encodeURIComponent(solution.filename);
+      const item = element("li");
+      item.append(link, document.createTextNode(" · "), element("code", solution.command));
+      items.append(item);
+    }
+    if (!items.childElementCount) return;
+    container.append(element("h3", "Split solutions"), items);
+    container.hidden = false;
+  }
+  appendSplitSolutions(byId("split-solutions"), data.summary.splitSolutions);
   byId("entry-label").textContent = [source, data.summary.targets.map(projectName).join(", ")].filter(Boolean).join(" · ");
   byId("kpis").title = Object.entries(data.summary.coverage).map(([key, count]) => key + " " + count).join(" · ");
   byId("theme").addEventListener("click", () => {

@@ -17,6 +17,7 @@
   </header>
   <main>
     <dl id="kpis" class="kpis" aria-label="Plan summary"></dl>
+    <div id="split-solutions" hidden></div>
     <nav class="tabs" aria-label="Report views">
       <button type="button" data-view="board" aria-controls="board-view" aria-pressed="true">Wave board</button>
       <button type="button" data-view="dsm" aria-controls="dsm-view" aria-pressed="false">Dependency matrix</button>
@@ -100,7 +101,7 @@
           <div class="surface export-panel">
             <button type="button" id="download-plan" class="primary">Download edited-plan.json</button>
             <button type="button" id="reset-plan">Reset edits</button>
-            <code>msbuild-graph validate --graph graph.json --plan edited-plan.json --out reviewed-plan</code>
+            <code>project-graph validate --graph graph.json --plan edited-plan.json --out reviewed-plan</code>
           </div>
         </section>
       </div>
@@ -110,7 +111,7 @@
       </aside>
     </div>
   </main>
-  <script id="msbuild-graph-data" type="application/json">@@DATA@@</script>
+  <script id="project-graph-data" type="application/json">@@DATA@@</script>
   <script>@@SCRIPT@@</script>
 </body>
 </html>

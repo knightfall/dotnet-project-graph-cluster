@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>project-graph-net472</AssemblyName>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <IsPackable>false</IsPackable>
+    <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../GraphCli.Eval/GraphCli.Eval.csproj" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="GetWorkerFiles" DependsOnTargets="Build" Returns="@(_WorkerFiles)">
+    <ItemGroup>
+      <_WorkerFiles Include="$(TargetPath)" />
+      <_WorkerFiles Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll'" />
+      <_WorkerFiles Include="$(TargetPath).config" Condition="Exists('$(TargetPath).config')" />
+    </ItemGroup>
+  </Target>
+</Project>

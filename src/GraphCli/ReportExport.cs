@@ -18,6 +18,7 @@ namespace GraphCli
         private readonly Dictionary<string, BatchImpact> impacts;
         private readonly Dictionary<string, JToken> projectRows, evidence, contexts, batches;
         private readonly ILookup<string, BatchDependency> prerequisites;
+        private IReadOnlyList<SplitSolutionFile> splitSolutions = Array.Empty<SplitSolutionFile>();
         private string Strategy => PlanGraph.Value(plan["strategy"]) == "islands" ? "islands" : "greedy";
 
         private ReportExport(JObject snapshot, JObject plan, PlanGraph graph, PlanValidation validation,
@@ -46,20 +47,24 @@ namespace GraphCli
         }
 
         public static void Write(string destination, JObject snapshot, JObject plan, PlanGraph graph, PlanValidation validation,
-            IReadOnlyDictionary<string, BatchDecision> decisions, JObject metadata, SolutionFilterExport.Source solution = null)
+            IReadOnlyDictionary<string, BatchDecision> decisions, JObject metadata, SolutionFilterExport.Source solution = null,
+            string captureDirectory = null, SolutionFilterExport.Source splitSource = null, SolutionSplitOptions splitOptions = null)
         {
             var timer = Stopwatch.StartNew();
             var exporter = new ReportExport(snapshot, plan, graph, validation, decisions);
             var parent = Path.GetDirectoryName(destination);
             Directory.CreateDirectory(parent);
-            var staging = Path.Combine(parent, ".msbuild-graph-" + Guid.NewGuid().ToString("N"));
+            var staging = Path.Combine(parent, ".project-graph-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(staging);
             try
             {
                 var filters = solution == null ? null : SolutionFilterExport.Write(staging, destination, solution, snapshot, graph, exporter.batches);
+                if (splitSource != null && splitOptions != null)
+                    exporter.splitSolutions = SolutionSplitExport.Write(staging, destination, splitSource, splitOptions, snapshot, graph, validation);
                 exporter.WriteFiles(staging, filters);
                 if (metadata != null)
                 {
+                    metadata["toolVersion"] = Program.InformationalVersion;
                     metadata["strategy"] = exporter.Strategy;
                     metadata["strategyMetrics"] = exporter.StrategyMetrics();
                     using (var process = Process.GetCurrentProcess())
@@ -67,7 +72,14 @@ namespace GraphCli
                     metadata["reportingSeconds"] = timer.Elapsed.TotalSeconds;
                     Save(staging, "run-metadata.json", metadata.ToString() + "\n");
                 }
-                Directory.Move(staging, destination);
+                var stagedCapture = Path.Combine(staging, "capture");
+                if (captureDirectory != null) Directory.Move(captureDirectory, stagedCapture);
+                try { Directory.Move(staging, destination); }
+                catch
+                {
+                    if (captureDirectory != null) Directory.Move(stagedCapture, captureDirectory);
+                    throw;
+                }
             }
             finally
             {

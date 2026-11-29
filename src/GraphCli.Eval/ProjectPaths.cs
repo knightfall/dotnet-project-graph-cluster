@@ -18,8 +18,8 @@ namespace GraphCli
 
         public static string Id(string root, string path)
         {
-            var prefix = Path.GetFullPath(root).TrimEnd('\\') + "\\";
-            var absolute = Path.GetFullPath(Path.Combine(prefix, path));
+            var prefix = RootPrefix(root);
+            var absolute = Path.GetFullPath(Path.Combine(prefix, path.Replace('\\', Path.DirectorySeparatorChar)));
             if (absolute.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return absolute.Substring(prefix.Length).Replace('\\', '/').ToLowerInvariant();
 
@@ -28,5 +28,9 @@ namespace GraphCli
                 throw new InvalidDataException($"External project '{path}' needs a repository root on the same volume or an explicit source mapping.");
             return "external:" + Uri.UnescapeDataString(relative.ToString()).ToLowerInvariant();
         }
+
+        internal static string RootPrefix(string root) => Path.GetFullPath(root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+
+        internal static bool IsUnderRoot(string root, string path) => path.StartsWith(RootPrefix(root), StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -1,0 +1,352 @@
+name: Package release
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/release/**'
+      - '**/packages.lock.json'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag at the selected main commit (e.g. v0.2.0-preview.1)
+        required: true
+        type: string
+      publish:
+        description: Publish after production approval
+        default: false
+        type: boolean
+      candidate_run_id:
+        description: Optional previous candidate workflow run ID
+        type: string
+      candidate_attempt:
+        description: Attempt number for a previous candidate
+        type: string
+      candidate_manifest_sha256:
+        description: Reviewed release.json SHA-256 for a previous candidate
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: package-release-${{ github.event.pull_request.number || 'production' }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || format('v0.0.0-ci.{0}', github.run_number) }}
+
+jobs:
+  build:
+    name: Build and verify candidate
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.repository == 'knightfall/dotnet-project-graph-cluster' &&
+       github.ref == 'refs/heads/main' && inputs.candidate_run_id == '')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Resolve version and verify tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST_SHA: ${{ inputs.candidate_manifest_sha256 }}
+          CANDIDATE_ATTEMPT: ${{ inputs.candidate_attempt }}
+        run: |
+          . ./.github/release/Preflight.ps1
+          if ($env:MANIFEST_SHA -or $env:CANDIDATE_ATTEMPT) { throw 'Supply all three candidate reuse inputs together.' }
+          $version = Get-ReleaseVersion $env:RELEASE_TAG
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { Assert-ReleaseTag $env:RELEASE_TAG $env:GITHUB_SHA }
+          "PACKAGE_VERSION=$version" >> $env:GITHUB_ENV
+      - run: dotnet restore --locked-mode -p:NuGetAuditMode=all '-warnaserror:NU1900;NU1902;NU1903;NU1904;NU1905'
+      - run: dotnet test -c Release --no-restore --disable-build-servers --logger 'console;verbosity=normal' --blame-hang-timeout 3m --blame-hang-dump-type none
+      - run: node --test tests/report/model.test.cjs
+      - name: Pack and install the exact candidate
+        run: |
+          . ./.github/release/Bundle.ps1
+          $feed = Join-Path $env:RUNNER_TEMP release-feed
+          $pack = & dotnet pack src/GraphCli/GraphCli.csproj -c Release --no-restore -o $feed "-p:Version=$env:PACKAGE_VERSION"
+          $exit = $LASTEXITCODE
+          $pack | Out-Host
+          if ($exit -ne 0 -or "$pack" -match '\bNU5\d{3}\b') { throw 'Packing failed or reported a NU5xxx warning.' }
+          $env:GRAPH_TEST_TOOL_PACKAGE = Join-Path $feed (Get-ReleasePackageFileName $env:PACKAGE_VERSION)
+          "RELEASE_PACKAGE=$env:GRAPH_TEST_TOOL_PACKAGE" >> $env:GITHUB_ENV
+          dotnet test -c Release --no-build --no-restore --filter FullyQualifiedName~ToolPackagingTests
+      - name: Generate and validate SPDX SBOM and digests
+        id: bundle
+        run: |
+          . ./.github/release/Bundle.ps1
+          $digest = New-ReleaseBundle $env:RELEASE_PACKAGE (Join-Path $env:RUNNER_TEMP candidate) $env:RELEASE_TAG $env:GITHUB_SHA $env:GITHUB_RUN_ID $env:GITHUB_RUN_ATTEMPT
+          "digest=$digest" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: release-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate/*
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.upload.outputs.artifact-id }}
+          path: ${{ runner.temp }}/round-trip
+      - name: Check candidate round trip and tamper rejection
+        env:
+          MANIFEST_SHA: ${{ steps.bundle.outputs.digest }}
+        run: |
+          ./.github/release/Test-Bundle.ps1 (Join-Path $env:RUNNER_TEMP round-trip) $env:RELEASE_TAG $env:GITHUB_SHA $env:GITHUB_RUN_ID $env:GITHUB_RUN_ATTEMPT $env:MANIFEST_SHA
+          ./.github/release/Test-ProductionPolicy.ps1
+          @(
+            '### Verified release candidate'
+            "- Version tag: $env:RELEASE_TAG"
+            "- Source commit: $env:GITHUB_SHA"
+            "- Candidate run: $env:GITHUB_RUN_ID, attempt $env:GITHUB_RUN_ATTEMPT"
+            "- SHA-256 of release.json: $env:MANIFEST_SHA"
+          ) >> $env:GITHUB_STEP_SUMMARY
+
+  inspect:
+    name: Check release policy and candidate
+    needs: build
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.repository == 'knightfall/dotnet-project-graph-cluster' &&
+      github.ref == 'refs/heads/main' && inputs.publish &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && inputs.candidate_run_id != ''))
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run_id: ${{ steps.choose.outputs.run_id }}
+      attempt: ${{ steps.choose.outputs.attempt }}
+      artifact: ${{ steps.choose.outputs.artifact }}
+      digest: ${{ steps.choose.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release controls and locate candidate
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          CANDIDATE_ATTEMPT: ${{ inputs.candidate_attempt }}
+          CANDIDATE_SHA: ${{ inputs.candidate_manifest_sha256 }}
+          FRESH_ARTIFACT: ${{ needs.build.outputs.artifact }}
+          FRESH_SHA: ${{ needs.build.outputs.digest }}
+        run: |
+          . ./.github/release/Preflight.ps1
+          Assert-ProductionPolicy $env:RELEASE_TAG $env:GITHUB_SHA -PublicChecksOnly
+          if ($env:CANDIDATE_RUN) {
+            $run = $env:CANDIDATE_RUN
+            $attempt = $env:CANDIDATE_ATTEMPT
+            $digest = $env:CANDIDATE_SHA
+            $artifact = Find-VerifiedCandidate $run $attempt $env:GITHUB_SHA
+          } else {
+            $run = $env:GITHUB_RUN_ID
+            $attempt = $env:GITHUB_RUN_ATTEMPT
+            $digest = $env:FRESH_SHA
+            $artifact = $env:FRESH_ARTIFACT
+          }
+          if ($digest -cnotmatch '^[a-f0-9]{64}$' -or $artifact -cnotmatch '^[1-9][0-9]*$') { throw 'Invalid candidate digest or artifact ID.' }
+          "run_id=$run", "attempt=$attempt", "artifact=$artifact", "digest=$digest" >> $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.choose.outputs.run_id }}
+          artifact-ids: ${{ steps.choose.outputs.artifact }}
+          path: ${{ runner.temp }}/candidate
+      - name: Verify candidate and show approval details
+        env:
+          CANDIDATE_RUN: ${{ steps.choose.outputs.run_id }}
+          CANDIDATE_ATTEMPT: ${{ steps.choose.outputs.attempt }}
+          MANIFEST_SHA: ${{ steps.choose.outputs.digest }}
+        run: |
+          . ./.github/release/Bundle.ps1
+          Assert-ReleaseBundle (Join-Path $env:RUNNER_TEMP candidate) $env:RELEASE_TAG $env:GITHUB_SHA $env:CANDIDATE_RUN $env:CANDIDATE_ATTEMPT $env:MANIFEST_SHA
+          @(
+            '### Candidate awaiting production approval'
+            "- Version tag: $env:RELEASE_TAG"
+            "- Source commit: $env:GITHUB_SHA"
+            "- Candidate run: $env:CANDIDATE_RUN, attempt $env:CANDIDATE_ATTEMPT"
+            "- SHA-256 of release.json: $env:MANIFEST_SHA"
+          ) >> $env:GITHUB_STEP_SUMMARY
+
+  publish:
+    name: Sign and publish the verified package
+    needs: inspect
+    if: ${{ !cancelled() && needs.inspect.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.inspect.outputs.run_id }}
+          artifact-ids: ${{ needs.inspect.outputs.artifact }}
+          path: ${{ runner.temp }}/candidate
+      - name: Recheck policy and candidate after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ needs.inspect.outputs.run_id }}
+          CANDIDATE_ATTEMPT: ${{ needs.inspect.outputs.attempt }}
+          MANIFEST_SHA: ${{ needs.inspect.outputs.digest }}
+        run: |
+          . ./.github/release/Preflight.ps1
+          Assert-ProductionPolicy $env:RELEASE_TAG $env:GITHUB_SHA -PublicChecksOnly
+          Assert-ReleaseBundle (Join-Path $env:RUNNER_TEMP candidate) $env:RELEASE_TAG $env:GITHUB_SHA $env:CANDIDATE_RUN $env:CANDIDATE_ATTEMPT $env:MANIFEST_SHA
+      - name: Sign SLSA provenance for all release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: provenance
+        with:
+          subject-path: ${{ runner.temp }}/candidate/*
+      - name: Sign the package SPDX attestation
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: sbom
+        with:
+          subject-path: ${{ runner.temp }}/candidate/*.nupkg
+          sbom-path: ${{ runner.temp }}/candidate/package.spdx.json
+      - name: Verify signed attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          . ./.github/release/Bundle.ps1
+          $bundle = Join-Path $env:RUNNER_TEMP candidate
+          Copy-Item -LiteralPath $env:PROVENANCE -Destination (Join-Path $bundle provenance.sigstore.json)
+          Copy-Item -LiteralPath $env:SBOM -Destination (Join-Path $bundle sbom.sigstore.json)
+          Assert-ReleaseSignatures $bundle $env:RELEASE_TAG $env:GITHUB_SHA
+      - name: Obtain a short-lived ruleset verification token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: rulesets
+        with:
+          client-id: ${{ vars.RELEASE_RULESET_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_RULESET_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-administration: write
+          permission-contents: read
+      - name: Verify release tag ruleset bypass lists
+        env:
+          GH_TOKEN: ${{ steps.rulesets.outputs.token }}
+        run: |
+          . ./.github/release/Preflight.ps1
+          Assert-ProductionPolicy $env:RELEASE_TAG $env:GITHUB_SHA
+      - name: Obtain a short-lived NuGet publishing credential
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: nuget
+        with:
+          user: knightfall
+      - name: Stage draft assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUGET_PUBLISH_TOKEN: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+        run: |
+          . ./.github/release/Registries.ps1
+          Publish-VerifiedPackage (Join-Path $env:RUNNER_TEMP candidate) $env:RELEASE_TAG
+
+  verify:
+    name: Verify published package (${{ matrix.registry }})
+    needs: [inspect, publish]
+    if: ${{ !cancelled() && needs.inspect.result == 'success' && needs.publish.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: [nuget, github]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.inspect.outputs.run_id }}
+          artifact-ids: ${{ needs.inspect.outputs.artifact }}
+          path: ${{ runner.temp }}/candidate
+      - name: Download and verify the registry payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ matrix.registry }}
+          CANDIDATE_RUN: ${{ needs.inspect.outputs.run_id }}
+          CANDIDATE_ATTEMPT: ${{ needs.inspect.outputs.attempt }}
+          MANIFEST_SHA: ${{ needs.inspect.outputs.digest }}
+        run: |
+          . ./.github/release/Registries.ps1
+          $candidate = Join-Path $env:RUNNER_TEMP candidate
+          Assert-ReleaseBundle $candidate $env:RELEASE_TAG $env:GITHUB_SHA $env:CANDIDATE_RUN $env:CANDIDATE_ATTEMPT $env:MANIFEST_SHA
+          $version = Get-ReleaseVersion $env:RELEASE_TAG
+          $feed = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP registry-feed)
+          $file = Get-ReleasePackageFileName $version
+          $package = Join-Path $feed.FullName $file
+          $null = Receive-RegistryPackage $env:REGISTRY $version $package -Wait
+          Assert-SamePackagePayload (Join-Path $candidate $file) $package
+          if ($env:REGISTRY -eq 'nuget') {
+            dotnet nuget verify --all $package
+            if ($LASTEXITCODE -ne 0) { throw 'NuGet.org repository signature verification failed.' }
+          }
+          "GRAPH_TEST_TOOL_PACKAGE=$package" >> $env:GITHUB_ENV
+      - run: dotnet restore --locked-mode
+      - run: dotnet test -c Release --no-restore --disable-build-servers --filter FullyQualifiedName~ToolPackagingTests --blame-hang-timeout 3m --blame-hang-dump-type none
+
+  announce:
+    name: Verify and announce the GitHub release
+    needs: [inspect, verify]
+    if: ${{ !cancelled() && needs.inspect.result == 'success' && needs.verify.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the draft and publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ needs.inspect.outputs.run_id }}
+          CANDIDATE_ATTEMPT: ${{ needs.inspect.outputs.attempt }}
+          MANIFEST_SHA: ${{ needs.inspect.outputs.digest }}
+        run: |
+          . ./.github/release/Preflight.ps1
+          Assert-ProductionPolicy $env:RELEASE_TAG $env:GITHUB_SHA -PublicChecksOnly
+          $bundle = Join-Path $env:RUNNER_TEMP release-draft
+          gh release download $env:RELEASE_TAG --repo $ReleaseRepository --dir $bundle --pattern '*'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the release assets.' }
+          Assert-ReleaseBundle $bundle $env:RELEASE_TAG $env:GITHUB_SHA $env:CANDIDATE_RUN $env:CANDIDATE_ATTEMPT $env:MANIFEST_SHA -Signed
+          Assert-ReleaseSignatures $bundle $env:RELEASE_TAG $env:GITHUB_SHA
+          gh release edit $env:RELEASE_TAG --repo $ReleaseRepository --draft=false
+          if ($LASTEXITCODE -ne 0) { throw 'Could not announce the verified release.' }

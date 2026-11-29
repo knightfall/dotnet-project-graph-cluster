@@ -1,0 +1,43 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore --locked-mode -p:NuGetAuditMode=all '-warnaserror:NU1900;NU1902;NU1903;NU1904;NU1905'
+      - run: dotnet test -c Release --no-restore --disable-build-servers --logger 'console;verbosity=normal' --blame-hang-timeout 3m --blame-hang-dump-type none
+      - run: node --test tests/report/model.test.cjs
+      - name: Rebuild the stable CLI after the prerelease packaging test
+        run: dotnet build -c Release --no-restore
+      - run: dotnet pack src/GraphCli/GraphCli.csproj -c Release --no-build --no-restore -o artifacts/nupkg
+      - name: Smoke test the packed tool
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem artifacts/nupkg -Filter '*.nupkg')
+          if ($packages.Count -ne 1) { throw "Expected exactly one package." }
+          $env:GRAPH_TEST_TOOL_PACKAGE = $packages[0].FullName
+          dotnet test -c Release --no-build --no-restore --filter FullyQualifiedName~ToolPackagingTests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: project-graph-nupkg
+          path: artifacts/nupkg/*.nupkg
+          if-no-files-found: error

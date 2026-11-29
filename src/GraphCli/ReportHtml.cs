@@ -12,6 +12,10 @@ namespace GraphCli
     {
         private string Html(IReadOnlyDictionary<string, string> filters)
         {
+            JArray Exports(IEnumerable<SplitSolutionFile> files) => new JArray(files.Select(file => new JObject
+            {
+                ["format"] = file.Format, ["filename"] = file.Filename, ["command"] = file.Command
+            }));
             var scheduled = graph.SchedulableTopology();
             var asap = scheduled.Waves();
             var alap = scheduled.AlapWaves();
@@ -38,6 +42,7 @@ namespace GraphCli
                     ["phase"] = graph.Phase, ["cap"] = graph.Cap, ["strategy"] = Strategy,
                     ["mode"] = Field(snapshot["scope"], "mode"), ["entryPoint"] = Field(snapshot["scope"], "entryPoint"),
                     ["targets"] = new JArray(graph.Targets),
+                    ["splitSolutions"] = Exports(splitSolutions.Where(file => file.Kind != "batch")),
                     ["coverage"] = new JObject(Entries(snapshot, "coverage").GroupBy(c => Field(c, "status"), StringComparer.Ordinal)
                         .OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new JProperty(g.Key, g.Count())))
                 },
@@ -81,7 +86,8 @@ namespace GraphCli
                             ["consumer"] = wait.Consumer, ["projects"] = new JArray(wait.Projects),
                             ["through"] = wait.ThroughBatch, ["inScope"] = wait.InScope
                         })),
-                        ["slnf"] = filters == null ? null : filters[id]
+                        ["slnf"] = filters == null ? null : filters[id],
+                        ["splitSolutions"] = Exports(splitSolutions.Where(file => file.Kind == "batch" && file.Id == id))
                     };
                 })),
                 ["edges"] = new JArray(hardEdges.Select(e =>

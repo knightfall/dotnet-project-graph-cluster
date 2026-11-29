@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/GraphCli/GraphCli.csproj" />
+  <Project Path="tests/GraphCli.Tests/GraphCli.Tests.csproj" />
+</Solution>

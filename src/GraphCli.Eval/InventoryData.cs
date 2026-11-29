@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace GraphCli
@@ -29,6 +30,32 @@ namespace GraphCli
 
         public string ToJson() => JsonConvert.SerializeObject(this, Formatting.Indented,
             new JsonSerializerSettings { ContractResolver = new DefaultContractResolver { NamingStrategy = new CamelCaseNamingStrategy() } });
+
+        public JObject ToWorkerDocument()
+        {
+            var document = JObject.FromObject(this);
+            document["Paths"] = new JObject(Projects.Select(project => new JProperty(project.Id, project.Path)));
+            return document;
+        }
+
+        public static InventoryData FromWorkerDocument(JObject document)
+        {
+            var result = new InventoryData
+            {
+                EntryPoint = (string)document["EntryPoint"], Mode = (string)document["Mode"],
+                ConsumerVisibility = (string)document["ConsumerVisibility"],
+                SolutionDependencies = document["SolutionDependencies"].ToObject<List<SolutionRequirement>>(),
+                Diagnostics = document["Diagnostics"].ToObject<List<string>>()
+            };
+            foreach (var project in document["Projects"].ToObject<InventoryProject[]>())
+            {
+                project.Path = (string)document["Paths"][project.Id] ?? throw new InvalidDataException($"Missing worker path for '{project.Id}'.");
+                foreach (var evaluation in project.Evaluations)
+                    evaluation.GlobalProperties = new SortedDictionary<string, string>(evaluation.GlobalProperties, StringComparer.Ordinal);
+                result.ById.Add(project.Id, project);
+            }
+            return result;
+        }
     }
 
     internal sealed class InventoryProject
