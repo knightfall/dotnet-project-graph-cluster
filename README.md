@@ -48,3 +48,12 @@ The JSON records per-selection membership, mappings, evaluated instances, source
 The evidence command reads MSBuild Structured Logger records, validates available capture metadata and reports coverage by evaluated project instance. A successful compilation establishes observed coverage. A clean-only or incremental capture can therefore leave expected coverage gaps. The JSON retains diagnostics for missing, failed and mismatched captures.
 
 Resolver observations retain the direct or transitive output parameter, task context, resolved path and original reference metadata. Binary ownership requires a current compiler output and any observed copy chain. The capture recipe uses English MSBuild task messages for actual copy operations. Captures in other locales can leave copy ownership unresolved. The source check compares tracked input files and root build settings against a recorded Git revision when available.
+
+## Export a scheduling graph
+
+```powershell
+& $cli graph fixtures/Commerce/Commerce.sln --manifest artifacts/commerce/solution.json --phase runtime --max-batch-size 4 > graph.json
+& $cli graph fixtures/Commerce/Commerce.sln --manifest artifacts/commerce/solution.json --phase format --max-batch-size 4 --target Billing > billing-graph.json
+```
+
+The graph uses prerequisite-to-consumer arcs and assigns earliest waves to schedulable projects. A target scopes change assignments to its prerequisites while keeping known solution consumers in the snapshot. Runtime planning includes proved primary binary relationships. Format planning uses build ordering. Each blocked project retains its direct and inherited causes and a witness path. Graph fingerprinting preserves the order of witness paths and copy chains.
