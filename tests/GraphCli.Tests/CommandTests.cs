@@ -11,7 +11,7 @@ namespace GraphCli.Tests
     {
         private static readonly string Root = ProjectPaths.Root(typeof(CommandTests).Assembly.Location);
 
-        private static string Run(int expectedExit, string arguments, string workingDirectory = null)
+        internal static string Run(int expectedExit, string arguments, string workingDirectory = null, bool stdoutOnly = false)
         {
             var executable = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "msbuild-graph.exe");
             using (var process = Process.Start(new ProcessStartInfo(executable, arguments)
@@ -32,7 +32,7 @@ namespace GraphCli.Tests
                 Task.WaitAll(stdout, stderr);
                 var output = stdout.Result + stderr.Result;
                 Assert.AreEqual(expectedExit, process.ExitCode, output);
-                return output;
+                return stdoutOnly ? stdout.Result : output;
             }
         }
 
