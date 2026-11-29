@@ -1,0 +1,33 @@
+# Dotnet ProjectGraph
+
+> A .NET command-line tool that combines MSBuild evaluation and build logs to produce dependency-ordered modernization plans, editable reports, and solution exports.
+
+## Start here
+
+- [README](https://github.com/knightfall/dotnet-project-graph-cluster/blob/main/README.md): requirements, installation, quickstarts, outputs, and exit codes.
+- [CLI reference](https://github.com/knightfall/dotnet-project-graph-cluster/blob/main/docs/cli-reference.md): commands, options, defaults, constraints, and environment variables.
+- [Workflows and recipes](https://github.com/knightfall/dotnet-project-graph-cluster/blob/main/docs/workflows.md): capture, planning, editing, solution exports, and CI gating.
+- [File contracts](https://github.com/knightfall/dotnet-project-graph-cluster/blob/main/docs/file-contracts.md): capture manifest, graph and plan schemas, project IDs, and fingerprints.
+- [Development and release](https://github.com/knightfall/dotnet-project-graph-cluster/blob/main/docs/development-and-release.md): building, tests, fixtures, packaging, and release controls.
+
+## Typical use
+
+Install the `Knightfall.ProjectGraph` .NET tool from NuGet.org. For a prerelease, specify its exact version with `dotnet tool install -g Knightfall.ProjectGraph --version <version>`.
+
+```powershell
+project-graph capture App.sln --host auto --restore --out artifacts/capture
+project-graph plan App.sln --manifest artifacts/capture/capture.json --phase runtime --max-batch-size 4 --out artifacts/plan
+```
+
+Open `artifacts/plan/report.html` offline to inspect and edit the plan. Use `validate` with the original `graph.json` and an edited plan; use `check-agreed` to compare a fresh candidate graph with an accepted baseline. Output directories must be new. Captures and binlogs can contain build arguments and other sensitive data.
+
+SDK-style capture and evaluation require the .NET 10 SDK. Classic .NET Framework project evaluation requires Windows x64, a supported .NET Framework runtime, and compatible Visual Studio or Build Tools with the required workloads and targeting packs. Consult the README for details.
+
+## Source and examples
+
+- [CLI source](https://github.com/knightfall/dotnet-project-graph-cluster/tree/main/src/GraphCli)
+- [Tests](https://github.com/knightfall/dotnet-project-graph-cluster/tree/main/tests)
+- [Schema-v1 examples](https://github.com/knightfall/dotnet-project-graph-cluster/tree/main/examples/v1)
+- [Commerce fixture](https://github.com/knightfall/dotnet-project-graph-cluster/blob/main/fixtures/Commerce/README.md)
+- [Orchard baseline](https://github.com/knightfall/dotnet-project-graph-cluster/blob/main/baseline/orchard/README.md)
+
