@@ -131,7 +131,7 @@ namespace GraphCli.Tests
             }.ToString());
         }
 
-        private static void WriteTargetedSolution(string root)
+        internal static void WriteTargetedSolution(string root)
         {
             string GuidFor(int project) => $"{{21A457AB-2ACC-4426-8401-000000000{project:000}}}";
             var projects = new[] { "Shared", "AppA", "AppB", "Outside", "Broken" };

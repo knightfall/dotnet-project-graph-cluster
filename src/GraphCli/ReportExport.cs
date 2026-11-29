@@ -46,7 +46,7 @@ namespace GraphCli
         }
 
         public static void Write(string destination, JObject snapshot, JObject plan, PlanGraph graph, PlanValidation validation,
-            IReadOnlyDictionary<string, BatchDecision> decisions, JObject metadata)
+            IReadOnlyDictionary<string, BatchDecision> decisions, JObject metadata, SolutionFilterExport.Source solution = null)
         {
             var timer = Stopwatch.StartNew();
             var exporter = new ReportExport(snapshot, plan, graph, validation, decisions);
@@ -56,7 +56,8 @@ namespace GraphCli
             Directory.CreateDirectory(staging);
             try
             {
-                exporter.WriteFiles(staging);
+                var filters = solution == null ? null : SolutionFilterExport.Write(staging, destination, solution, graph, exporter.batches);
+                exporter.WriteFiles(staging, filters);
                 if (metadata != null)
                 {
                     metadata["strategy"] = exporter.Strategy;
@@ -95,11 +96,12 @@ namespace GraphCli
                 .Select(wait => wait.Consumer).Distinct(StringComparer.Ordinal).Count()
         };
 
-        private void WriteFiles(string folder)
+        private void WriteFiles(string folder, IReadOnlyDictionary<string, string> filters)
         {
             Save(folder, "graph.json", snapshot.ToString() + "\n");
             Save(folder, "plan.json", plan.ToString() + "\n");
-            Save(folder, "report.md", Markdown());
+            Save(folder, "report.md", Markdown(filters));
+            Save(folder, "batch-graph.dot", Graphviz());
             Csv(folder, "projects.csv", new[] { "Project", "Name", "Module", "Disposition", "InScope", "ProjectWave", "Batch", "TestRole", "TestBreadth" },
                 projectRows.OrderBy(x => x.Key, StringComparer.Ordinal).Select(p => Row(p.Key, Field(p.Value,"name"),
                     Field(p.Value,"module"), Field(p.Value,"disposition"), Boolean(graph.Scope.Contains(p.Key)),
@@ -181,7 +183,7 @@ namespace GraphCli
         private static string Join(IEnumerable<string> values) => string.Join(", ", values);
         private static string[] Row(params string[] values) => values;
 
-        private static void Csv(string folder, string name, string[] headers, IEnumerable<string[]> rows)
+        internal static void Csv(string folder, string name, string[] headers, IEnumerable<string[]> rows)
         {
             using (var output = new StreamWriter(Path.Combine(folder, name), false, new UTF8Encoding(false)) { NewLine = "\r\n" })
             {
@@ -191,7 +193,7 @@ namespace GraphCli
             }
         }
 
-        private static void Save(string folder, string name, string content) =>
+        internal static void Save(string folder, string name, string content) =>
             File.WriteAllText(Path.Combine(folder,name), content, new UTF8Encoding(false));
     }
 }

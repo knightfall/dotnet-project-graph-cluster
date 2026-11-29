@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
@@ -6,7 +7,7 @@ namespace GraphCli
 {
     internal sealed partial class ReportExport
     {
-        private string Markdown()
+        private string Markdown(IReadOnlyDictionary<string, string> filters)
         {
             var md = new StringBuilder();
             void Line(string value = "") => md.Append(value).Append('\n');
@@ -32,6 +33,8 @@ namespace GraphCli
             foreach (var status in counts) Line($"- {Md(status.Key)} covering {status.Count()} project evaluations or exclusions.");
             Line();
             Line("Trace ordering through [batch dependencies](batch-dependencies.csv), [project dependencies](dependencies.csv) and [evidence](evidence.csv).");
+            Line("View the wave roadmap in [batch-graph.dot](batch-graph.dot).");
+            if (filters != null) Line("See the [solution filter index](slnf/index.csv) for batch and prerequisite counts.");
             Line();
             Line("## Batches");
             Line();
@@ -54,6 +57,7 @@ namespace GraphCli
                     Line($"- {Md(decision.ClosingReason)}");
                 }
                 else Line("- The plan author supplied this membership and order.");
+                if (filters != null) Line($"- [Open solution filter](slnf/{filters[id]}).");
                 foreach (var dependency in prerequisites[id])
                     Line($"- Prerequisite **{Md(dependency.PrerequisiteBatch)}** from {Md(dependency.PrerequisiteProject)} → {Md(dependency.ConsumerProject)}.");
                 var risks = Members(id).SelectMany(p => Entries(projectRows[p],"risks").Select(r => (Project: p, Signal: r)));
