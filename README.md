@@ -65,3 +65,5 @@ Resolver observations retain the direct or transitive output parameter, task con
 ```
 
 The graph uses prerequisite-to-consumer arcs and assigns earliest waves to schedulable projects. A target scopes change assignments to its prerequisites while keeping known solution consumers in the snapshot. Runtime planning includes proved primary binary relationships. Format planning uses build ordering. Each blocked project retains its direct and inherited causes and a witness path. Graph fingerprinting preserves the order of witness paths and copy chains.
+
+Frontier Greedy seeds a batch by lowest project wave, greatest distinct downstream count, and ordinal project ID. It adds ready dedicated tests first, then directly related projects in the same feature, then feature siblings with a shared prerequisite. Members with different migration risks stay separate unless a dedicated test directly validates the change. The planner independently validates the result and computes tests to run and waits added for downstream consumers.
