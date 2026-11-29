@@ -36,19 +36,40 @@ namespace GraphCli
 
         public static string RegisterSdk(string workingDirectory = null)
         {
-            if (banner != null) return banner;
+            if (!TryRegisterSdk(workingDirectory, out var error)) throw new InvalidOperationException(error);
+            return banner;
+        }
+
+        public static bool TryRegisterSdk(string workingDirectory, out string error)
+        {
+            error = null;
+            if (banner != null) return true;
             var query = new VisualStudioInstanceQueryOptions { DiscoveryTypes = DiscoveryType.DotNetSdk };
             if (workingDirectory != null) query.WorkingDirectory = workingDirectory;
-            // Locator emits the SDK selected by hostfxr/global.json first.
-            var instance = MSBuildLocator.QueryVisualStudioInstances(query)
-                .FirstOrDefault(candidate => candidate.Version.Major <= Environment.Version.Major);
+            VisualStudioInstance instance;
+            var help = $"Install a .NET SDK compatible with runtime {Environment.Version.Major} and the input's global.json.";
+            try
+            {
+                // Locator emits the SDK selected by hostfxr/global.json first.
+                instance = MSBuildLocator.QueryVisualStudioInstances(query)
+                    .FirstOrDefault(candidate => candidate.Version.Major <= Environment.Version.Major);
+            }
+            catch (InvalidOperationException ex)
+            {
+                error = help + " " + ex.Message;
+                return false;
+            }
             if (instance == null)
-                throw new InvalidOperationException($"Install a .NET SDK compatible with runtime {Environment.Version.Major} and the input's global.json.");
+            {
+                error = help;
+                return false;
+            }
             inheritedEnvironment = new[] { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath" }
                 .ToDictionary(name => name, Environment.GetEnvironmentVariable);
             MSBuildLocator.RegisterInstance(instance);
             var file = Path.Combine(instance.MSBuildPath, "MSBuild.dll");
-            return banner = $".NET SDK {instance.Version}, MSBuild {FileVersionInfo.GetVersionInfo(file).FileVersion}, {file}";
+            banner = $".NET SDK {instance.Version}, MSBuild {FileVersionInfo.GetVersionInfo(file).FileVersion}, {file}";
+            return true;
         }
 
         public static void RestoreChildEnvironment(ProcessStartInfo start)
