@@ -599,12 +599,14 @@
     if (!solutions?.length) return;
     const items = element("ul");
     for (const solution of solutions) {
+      if (solution.format !== "sln" && solution.format !== "slnx") continue;
       const link = element("a", solution.filename, "mono");
-      link.href = solution.format + "/" + encodeURIComponent(solution.filename);
+      link.href = (solution.format === "sln" ? "sln/" : "slnx/") + encodeURIComponent(solution.filename);
       const item = element("li");
       item.append(link, document.createTextNode(" · "), element("code", solution.command));
       items.append(item);
     }
+    if (!items.childElementCount) return;
     container.append(element("h3", "Split solutions"), items);
     container.hidden = false;
   }
