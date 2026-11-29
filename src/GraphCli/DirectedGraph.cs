@@ -122,5 +122,63 @@ namespace GraphCli
             if (processed != waves.Count) throw new InvalidOperationException("Cannot calculate waves for a cyclic graph.");
             return waves;
         }
+
+        public Dictionary<string, int> AlapWaves() => AlapWaves(Waves());
+
+        public Dictionary<string, int> Slack()
+        {
+            var asap = Waves();
+            return AlapWaves(asap).ToDictionary(p => p.Key, p => p.Value - asap[p.Key], StringComparer.Ordinal);
+        }
+
+        private Dictionary<string, int> AlapWaves(Dictionary<string, int> asap)
+        {
+            var depth = asap.Values.DefaultIfEmpty(0).Max();
+            var latest = Nodes.ToDictionary(id => id, _ => depth, StringComparer.Ordinal);
+            foreach (var id in Nodes.OrderByDescending(id => asap[id]))
+                if (After(id).Count > 0) latest[id] = After(id).Min(next => latest[next]) - 1;
+            return latest;
+        }
+
+        public DirectedGraph TransitiveReduction()
+        {
+            var waves = Waves();
+            var reachable = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var edges = new List<(string From, string To)>();
+            foreach (var from in Nodes.OrderByDescending(id => waves[id]))
+            {
+                var covered = new HashSet<string>(StringComparer.Ordinal);
+                // Any alternate path must start at an earlier wave than its destination.
+                foreach (var to in After(from).OrderBy(id => waves[id]))
+                {
+                    if (!covered.Add(to)) continue;
+                    edges.Add((from, to));
+                    covered.UnionWith(reachable[to]);
+                }
+                reachable.Add(from, covered);
+            }
+            return new DirectedGraph(Nodes, edges);
+        }
+
+        public IEnumerable<string[]> WeaklyConnectedComponents(IEnumerable<string> subset)
+        {
+            var remaining = new SortedSet<string>(subset, StringComparer.Ordinal);
+            while (remaining.Count > 0)
+            {
+                var root = remaining.Min;
+                remaining.Remove(root);
+                var pending = new Queue<string>();
+                pending.Enqueue(root);
+                var component = new List<string>();
+                while (pending.Count > 0)
+                {
+                    var id = pending.Dequeue();
+                    component.Add(id);
+                    foreach (var adjacent in Before(id).Concat(After(id)))
+                        if (remaining.Remove(adjacent)) pending.Enqueue(adjacent);
+                }
+                yield return component.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            }
+        }
     }
 }

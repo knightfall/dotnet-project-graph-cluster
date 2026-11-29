@@ -11,7 +11,7 @@ namespace GraphCli
 {
     internal static class Program
     {
-        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...]
+        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...] [--strategy <greedy|islands>]
 msbuild-graph validate --graph <file> --plan <file> [--out <dir>]
 msbuild-graph check-agreed --baseline-graph <file> --baseline-plan <file> --candidate-graph <file>
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
@@ -56,7 +56,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                     case "graph":
                         if (args.Length < 2) throw new ArgumentException(Usage);
                         var input = Input(args[1], ".sln", ".csproj");
-                        var options = Options(args, 2, "--manifest", "--max-batch-size", "--phase", "--out", "--target");
+                        var options = Options(args, 2, "--manifest", "--max-batch-size", "--phase", "--out", "--target", "--strategy");
                         var phase = Required(options, "--phase");
                         if (phase != "runtime" && phase != "format") throw new ArgumentException("Use --phase runtime or format.");
                         if (!int.TryParse(Required(options, "--max-batch-size"), NumberStyles.None, CultureInfo.InvariantCulture, out var cap) || cap < 1)
@@ -64,6 +64,14 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         string destination = args[0] == "plan" ? ReportExport.NewDestination(Required(options,"--out")) : null;
                         if (args[0] == "graph" && options.ContainsKey("--out"))
                             throw new ArgumentException("The graph command writes JSON to stdout.");
+                        var strategy = "greedy";
+                        if (options.TryGetValue("--strategy", out var strategyValue))
+                        {
+                            if (args[0] != "plan") throw new ArgumentException("--strategy requires the plan command.");
+                            strategy = strategyValue.Single();
+                            if (strategy != "greedy" && strategy != "islands")
+                                throw new ArgumentException("Use --strategy greedy or islands.");
+                        }
                         if (options.ContainsKey("--target") && !input.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
                             throw new ArgumentException("--target requires a solution input.");
                         var manifestPath = Path.GetFullPath(Required(options, "--manifest"));
@@ -89,7 +97,8 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         }
                         timer.Restart();
                         var generatedGraph = PlanGraph.Read(snapshot);
-                        var proposal = FrontierGreedy.Generate(snapshot, generatedGraph);
+                        var proposal = strategy == "islands" ? MsBuildIslands.Generate(snapshot, generatedGraph)
+                            : FrontierGreedy.Generate(snapshot, generatedGraph);
                         var metadata = new JObject
                         {
                             ["toolVersion"] = typeof(Program).Assembly.GetName().Version.ToString(),

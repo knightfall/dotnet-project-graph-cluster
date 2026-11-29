@@ -11,6 +11,20 @@ namespace GraphCli
         public JObject Plan;
         public PlanValidation Validation;
         public readonly Dictionary<string, BatchDecision> Decisions = new Dictionary<string, BatchDecision>(StringComparer.Ordinal);
+
+        public void Complete(PlanGraph graph, JArray batches, string strategy)
+        {
+            Plan = new JObject
+            {
+                ["kind"] = "plan", ["schemaVersion"] = 1, ["graphFingerprint"] = graph.Fingerprint, ["batches"] = batches,
+                ["review"] = new JArray(graph.Reviews.OrderBy(r => r.Key, StringComparer.Ordinal)
+                    .Select(r => new JObject { ["project"] = r.Key, ["causeIds"] = new JArray(r.Value) }))
+            };
+            if (strategy != "greedy") Plan["strategy"] = strategy;
+            Validation = PlanValidator.Validate(graph, Plan);
+            if (Validation.ExitCode == 3)
+                throw new InvalidOperationException("Generated plan failed independent validation: " + string.Join(" ", Validation.Errors));
+        }
     }
 
     internal sealed class BatchDecision
@@ -58,11 +72,10 @@ namespace GraphCli
         public static Proposal Generate(JObject snapshot, PlanGraph graph)
         {
             var projects = PlanningProject.Read(snapshot);
-            var eligible = new HashSet<string>(graph.Scope.Where(id => !graph.Reviews.ContainsKey(id)), StringComparer.Ordinal);
-            var topology = new DirectedGraph(eligible, graph.Constraints.Where(e => eligible.Contains(e.From) && eligible.Contains(e.To)));
+            var topology = graph.SchedulableTopology();
             var waves = topology.Waves();
-            var downstream = eligible.ToDictionary(id => id, id => topology.Walk(new[] { id }).Count - 1, StringComparer.Ordinal);
-            var waiting = eligible.ToDictionary(id => id, id => topology.Before(id).Count, StringComparer.Ordinal);
+            var downstream = topology.Nodes.ToDictionary(id => id, id => topology.Walk(new[] { id }).Count - 1, StringComparer.Ordinal);
+            var waiting = topology.Nodes.ToDictionary(id => id, id => topology.Before(id).Count, StringComparer.Ordinal);
             var ready = new SortedSet<string>(waiting.Where(p => p.Value == 0).Select(p => p.Key),
                 Comparer<string>.Create((a, b) =>
                 {
@@ -95,7 +108,7 @@ namespace GraphCli
                 }
 
                 decision.ClosingReason = decision.Members.Count == graph.Cap ? "The batch reached the project cap." :
-                    ClosingReason(seed, projects, eligible, assigned, waiting, topology);
+                    ClosingReason(seed, projects, assigned, waiting, topology);
                 batches.Add(new JObject { ["id"] = batchId, ["members"] = new JArray(decision.Members.Select(m => m.Project)) });
 
                 void Take(MemberDecision member)
@@ -108,15 +121,7 @@ namespace GraphCli
                 }
             }
 
-            result.Plan = new JObject
-            {
-                ["kind"] = "plan", ["schemaVersion"] = 1, ["graphFingerprint"] = graph.Fingerprint, ["batches"] = batches,
-                ["review"] = new JArray(graph.Reviews.OrderBy(r => r.Key, StringComparer.Ordinal)
-                    .Select(r => new JObject { ["project"] = r.Key, ["causeIds"] = new JArray(r.Value) }))
-            };
-            result.Validation = PlanValidator.Validate(graph, result.Plan);
-            if (result.Validation.ExitCode == 3)
-                throw new InvalidOperationException("Generated plan failed independent validation: " + string.Join(" ", result.Validation.Errors));
+            result.Complete(graph, batches, "greedy");
             return result;
         }
 
@@ -167,9 +172,9 @@ namespace GraphCli
                 EvidenceIds = evidence.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray() };
 
         private static string ClosingReason(PlanningProject seed, Dictionary<string, PlanningProject> projects,
-            HashSet<string> eligible, HashSet<string> assigned, Dictionary<string,int> waiting, DirectedGraph graph)
+            HashSet<string> assigned, Dictionary<string,int> waiting, DirectedGraph graph)
         {
-            var tests = eligible.Where(id => !assigned.Contains(id) && waiting[id] > 0 &&
+            var tests = graph.Nodes.Where(id => !assigned.Contains(id) && waiting[id] > 0 &&
                 projects[id].Role == "test" && projects[id].Breadth == "dedicated" &&
                 projects[id].PrimaryTargets.Contains(seed.Id)).OrderBy(id => id, StringComparer.Ordinal).FirstOrDefault();
             if (tests != null)
