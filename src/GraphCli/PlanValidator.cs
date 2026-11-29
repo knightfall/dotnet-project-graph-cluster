@@ -37,6 +37,12 @@ namespace GraphCli
         public List<(string From, string To)> Constraints;
         public DirectedGraph Graph;
 
+        public DirectedGraph SchedulableTopology()
+        {
+            var eligible = new HashSet<string>(Scope.Where(id => !Reviews.ContainsKey(id)), StringComparer.Ordinal);
+            return new DirectedGraph(eligible, Constraints.Where(e => eligible.Contains(e.From) && eligible.Contains(e.To)));
+        }
+
         public static PlanGraph Read(JObject graph)
         {
             if (graph["policyVersion"]?.Type != JTokenType.Integer || (int)graph["policyVersion"] != 1)

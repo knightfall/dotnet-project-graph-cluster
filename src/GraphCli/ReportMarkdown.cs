@@ -21,6 +21,12 @@ namespace GraphCli
                 .Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal);
             Line($"Capture selections **{Md(Join(selections))}**.");
             Line($"**{validation.Assignments.Count}** scheduled projects in **{batches.Count}** batches. **{graph.Reviews.Count}** in-scope projects require review.");
+            var metrics = StrategyMetrics();
+            var maxWave = (int?)metrics["maxBatchWave"];
+            Line($"Strategy **{Strategy}** · {Number((int)metrics["boundaryHubs"])} boundary hubs · {Number((int)metrics["buildIslands"])} build islands · " +
+                $"{Number((int)metrics["multiProjectBatches"])} multi-project batches · {Number((int)metrics["isolatedLeaves"])} leaves · " +
+                $"Max batch wave {(maxWave.HasValue ? Number(maxWave.Value) : "—")} · {Number((int)metrics["addedWaitRows"])} added waits " +
+                $"across {Number((int)metrics["distinctConsumersWithAddedWaits"])} consumers.");
             Line();
             var counts = Entries(snapshot,"coverage").GroupBy(c => Field(c,"status"), StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal);
             foreach (var status in counts) Line($"- {Md(status.Key)} covering {status.Count()} project evaluations or exclusions.");

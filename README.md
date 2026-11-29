@@ -68,6 +68,8 @@ The graph uses prerequisite-to-consumer arcs and assigns earliest waves to sched
 
 Frontier Greedy seeds a batch by lowest project wave, greatest distinct downstream count, and ordinal project ID. It adds ready dedicated tests first, then directly related projects in the same feature, then feature siblings with a shared prerequisite. Members with different migration risks stay separate unless a dedicated test directly validates the change. The planner independently validates the result and computes tests to run and waits added for downstream consumers.
 
+Use `plan --strategy islands` for topology-based batching. The planner removes redundant dependency edges, peels highly connected projects into singleton boundary hubs, and keeps the remaining connected projects together when their build order, phase risks, and cap allow. Both strategies use the same graph snapshot and validator. Compare the batch counts, hub and island counts, maximum batch wave, and added waits in `report.md` or `run-metadata.json`. The default is `--strategy greedy`.
+
 ## Generate and edit a plan
 
 After capturing Commerce, run:

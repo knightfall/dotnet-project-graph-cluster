@@ -18,6 +18,7 @@ namespace GraphCli
         private readonly Dictionary<string, BatchImpact> impacts;
         private readonly Dictionary<string, JToken> projectRows, evidence, contexts, batches;
         private readonly ILookup<string, BatchDependency> prerequisites;
+        private string Strategy => PlanGraph.Value(plan["strategy"]) == "islands" ? "islands" : "greedy";
 
         private ReportExport(JObject snapshot, JObject plan, PlanGraph graph, PlanValidation validation,
             IReadOnlyDictionary<string, BatchDecision> decisions)
@@ -58,6 +59,8 @@ namespace GraphCli
                 exporter.WriteFiles(staging);
                 if (metadata != null)
                 {
+                    metadata["strategy"] = exporter.Strategy;
+                    metadata["strategyMetrics"] = exporter.StrategyMetrics();
                     using (var process = Process.GetCurrentProcess())
                         metadata["peakWorkingSetBytes"] = process.PeakWorkingSet64;
                     metadata["reportingSeconds"] = timer.Elapsed.TotalSeconds;
@@ -70,6 +73,27 @@ namespace GraphCli
                 if (Directory.Exists(staging)) Directory.Delete(staging, true);
             }
         }
+
+        private string BatchKind(string id)
+        {
+            var batch = batches[id];
+            var kind = PlanGraph.Value(batch["kind"]);
+            if (batch["members"].Count() == 1) return kind == "boundary" ? "boundary" : "leaf";
+            return kind == "island" ? "island" : "batch";
+        }
+
+        private JObject StrategyMetrics() => new JObject
+        {
+            ["batches"] = batches.Count,
+            ["boundaryHubs"] = batches.Keys.Count(id => BatchKind(id) == "boundary"),
+            ["buildIslands"] = batches.Keys.Count(id => BatchKind(id) == "island"),
+            ["multiProjectBatches"] = batches.Values.Count(batch => batch["members"].Count() > 1),
+            ["isolatedLeaves"] = batches.Keys.Count(id => BatchKind(id) == "leaf"),
+            ["maxBatchWave"] = validation.Waves.Count > 0 ? new JValue(validation.Waves.Values.Max()) : JValue.CreateNull(),
+            ["addedWaitRows"] = impacts.Values.Sum(impact => impact.AddedWaits.Count),
+            ["distinctConsumersWithAddedWaits"] = impacts.Values.SelectMany(impact => impact.AddedWaits)
+                .Select(wait => wait.Consumer).Distinct(StringComparer.Ordinal).Count()
+        };
 
         private void WriteFiles(string folder)
         {
