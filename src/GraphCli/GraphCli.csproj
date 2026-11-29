@@ -4,11 +4,25 @@
     <RollForward>LatestMajor</RollForward>
     <OutputType>Exe</OutputType>
     <AssemblyName>msbuild-graph</AssemblyName>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>msbuild-graph</ToolCommandName>
+    <PackageId>msbuild-graph</PackageId>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Authors>knightfall</Authors>
+    <Description>Analyze MSBuild solutions, projects, and binary logs to produce dependency-ordered .NET modernisation batches, split solutions, solution filters, and interactive offline reports.</Description>
+    <PackageTags>msbuild;dotnet;modernization;migration;dependency-graph;binlog;solution-filter;solution-split</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/knightfall/dotnet-project-graph-cluster</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/knightfall/dotnet-project-graph-cluster</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <WorkerProject>../GraphCli.Net472Host/GraphCli.Net472Host.csproj</WorkerProject>
     <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../GraphCli.Eval/GraphCli.Eval.csproj" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
     <ProjectReference Include="$(WorkerProject)" Condition="'$(OS)' == 'Windows_NT'"
                       ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true"
                       GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;SelfContained"
@@ -36,7 +50,7 @@
     </MSBuild>
     <ItemGroup>
       <Content Include="@(_Net472WorkerFiles)" Link="net472-host/%(Filename)%(Extension)"
-               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
     </ItemGroup>
   </Target>
 </Project>

@@ -14,7 +14,8 @@
   </ItemGroup>
   <Target Name="GetWorkerFiles" DependsOnTargets="Build" Returns="@(_WorkerFiles)">
     <ItemGroup>
-      <_WorkerFiles Include="$(TargetPath);@(ReferenceCopyLocalPaths)" />
+      <_WorkerFiles Include="$(TargetPath)" />
+      <_WorkerFiles Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll'" />
       <_WorkerFiles Include="$(TargetPath).config" Condition="Exists('$(TargetPath).config')" />
     </ItemGroup>
   </Target>

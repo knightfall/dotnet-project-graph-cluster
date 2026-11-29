@@ -64,6 +64,7 @@ namespace GraphCli
                 exporter.WriteFiles(staging, filters);
                 if (metadata != null)
                 {
+                    metadata["toolVersion"] = Program.InformationalVersion;
                     metadata["strategy"] = exporter.Strategy;
                     metadata["strategyMetrics"] = exporter.StrategyMetrics();
                     using (var process = Process.GetCurrentProcess())

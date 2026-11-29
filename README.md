@@ -1,6 +1,34 @@
 # MSBuild project graph cluster
 
-This Windows x64 command-line tool plans modernisation work from MSBuild evidence. The command shell and version 1 file examples are the first implementation step. The [implementation plan](docs/planning/implementation/README.md) tracks the inventory, validator and planner.
+`msbuild-graph` uses MSBuild evaluations and binary logs to plan dependency-ordered .NET modernisation batches. It exports editable plans, split solutions, solution filters, and interactive reports that open offline.
+
+## Install
+
+Install from NuGet.org once the first package is published:
+
+~~~powershell
+dotnet tool install -g msbuild-graph
+msbuild-graph --version
+~~~
+
+To pin the tool in a repository:
+
+~~~powershell
+dotnet new tool-manifest
+dotnet tool install msbuild-graph
+dotnet msbuild-graph --version
+~~~
+
+Use a .NET 10 SDK for SDK-style project evaluation and capture. Plain plan validation and agreed-plan checks only need a compatible .NET runtime. For classic projects, use Windows x64 with .NET Framework 4.7.2, 4.8, or 4.8.1 and Visual Studio 2022 17.14+ or compatible Build Tools. Install the workloads and targeting packs required by the projects.
+
+## Quickstart
+
+~~~powershell
+msbuild-graph capture App.sln --host auto --restore --out artifacts/capture
+msbuild-graph plan App.sln --manifest artifacts/capture/capture.json --phase runtime --max-batch-size 4 --strategy islands --emit-sln --emit-slnf --out artifacts/plan
+~~~
+
+Open `artifacts/plan/report.html` locally to inspect dependencies and edit batches. An existing binlog can be passed directly to `plan --binlog`.
 
 ## Build and test locally
 
@@ -139,3 +167,9 @@ After an owner accepts a graph and plan pair, keep both files under version cont
 The script forwards all targets from the accepted graph before running `check-agreed`. The check preserves the accepted internal order, batch IDs and prerequisite closure while comparing fresh constraints and coverage. Exit 0 indicates compatibility. Exit 3 indicates reversed member order, a dependency on a later accepted batch or a batch cycle formed by new constraints. Exit 4 requests review for lost coverage, a changed target set or project identity, new blockers, new phase risks or a prerequisite that removes agreed parallelism. An intentional baseline update must validate its graph and plan together and go through owner review.
 
 The [approved Orchard baseline](baseline/orchard/README.md) records the exact pair, the candidate capture command and how the gate handles each exit code.
+
+## Package and release
+
+On Windows, run `dotnet pack src/GraphCli/GraphCli.csproj -c Release -o artifacts/nupkg` to create a package with the bundled desktop evaluation worker. The Release test suite installs its own package from a temporary local feed. Set `GRAPH_TEST_TOOL_PACKAGE` to an absolute `.nupkg` path and run `dotnet test -c Release --filter FullyQualifiedName~ToolPackagingTests` to check a specific package.
+
+Windows CI runs the full suite, installs the resulting package from a local feed, and uploads the tested package. Set the repository's `NUGET_API_KEY` Actions secret to a key scoped to the package before publishing. If the repository adopts NuGet Trusted Publishing, configure the matching NuGet policy and replace the API-key step with the OIDC login flow. Push a release tag such as `v0.2.0` or `v0.2.0-preview.1`, or manually run the release workflow for an existing tag. The workflow verifies the tagged build and installed tool, publishes to NuGet.org, and attaches the package to the GitHub release.

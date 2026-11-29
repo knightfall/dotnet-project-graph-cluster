@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using Newtonsoft.Json.Linq;
 
@@ -11,6 +12,9 @@ namespace GraphCli
 {
     internal static class Program
     {
+        internal static string InformationalVersion { get; } =
+            typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
+
         private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...] [--strategy <greedy|islands>] [--emit-slnf]
 msbuild-graph capture <input.sln|input.csproj> --out <dir> [--host <auto|msbuild|dotnet>] [--from-binlog <file> ...]
   [--msbuild <path>] [--dotnet <path>] [--configuration <cfg>] [--platform <plat>] [--selection <Config|Platform> ...]
@@ -25,6 +29,7 @@ msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
 msbuild-graph graph <input.sln|input.csproj> (--manifest <file>|--capture|--binlog <file> ...) --phase <runtime|format> --max-batch-size <n> [--target <project> ...]
   plan/graph --capture accept capture build options and --capture-out <dir>. --binlog accepts --capture-out <dir>.
 msbuild-graph probe <project.csproj> [project.csproj ...]
+msbuild-graph --version
   inventory/evidence/graph/plan/probe accept [--eval-host <auto|msbuild|dotnet>] [--msbuild <path>].
 Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan with review items.";
 
@@ -39,6 +44,11 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                 if (args.Length == 1 && (args[0] == "--help" || args[0] == "-h"))
                 {
                     Console.WriteLine(Usage);
+                    return 0;
+                }
+                if (args.Length == 1 && (args[0] == "--version" || args[0] == "-v" || args[0] == "version"))
+                {
+                    Console.WriteLine(InformationalVersion);
                     return 0;
                 }
                 if (args.Length == 0) throw new ArgumentException(Usage);
@@ -168,7 +178,6 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             : FrontierGreedy.Generate(snapshot, generatedGraph);
                         var metadata = new JObject
                         {
-                            ["toolVersion"] = typeof(Program).Assembly.GetName().Version.ToString(),
                             ["toolset"] = toolset, ["capturedUtc"] = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                             ["manifest"] = graphInput.Document.DeepClone(),
                             ["inputRoot"] = graphInput.Root, ["inputEntry"] = graphInput.Entry,

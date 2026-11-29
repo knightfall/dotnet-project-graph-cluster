@@ -1,0 +1,68 @@
+name: Publish the .NET tool
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish (for example v0.2.0-preview.1)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Validate release tag
+        shell: pwsh
+        run: |
+          $identifier = '(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          if ($env:RELEASE_TAG -cnotmatch "^v(?<version>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-$identifier(?:\.$identifier)*)?)$") {
+            throw "Use a version tag such as v0.2.0 or v0.2.0-preview.1."
+          }
+          "PACKAGE_VERSION=$($Matches.version)" >> $env:GITHUB_ENV
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test -c Release
+      - run: node --test tests/report/model.test.cjs
+      - name: Pack the release version
+        shell: pwsh
+        run: dotnet pack src/GraphCli/GraphCli.csproj -c Release "-p:Version=$env:PACKAGE_VERSION" -p:ContinuousIntegrationBuild=true -o artifacts/nupkg
+      - name: Smoke test the release package
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem artifacts/nupkg -Filter '*.nupkg')
+          if ($packages.Count -ne 1) { throw "Expected exactly one package." }
+          $env:GRAPH_TEST_TOOL_PACKAGE = $packages[0].FullName
+          dotnet test -c Release --no-build --no-restore --filter FullyQualifiedName~ToolPackagingTests
+      - name: Publish to NuGet.org
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          $package = Get-ChildItem artifacts/nupkg -Filter '*.nupkg'
+          if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) { throw "Configure the NUGET_API_KEY repository secret." }
+          dotnet nuget push $package.FullName --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $package = Get-ChildItem artifacts/nupkg -Filter '*.nupkg'
+          $arguments = @('release', 'create', $env:RELEASE_TAG, $package.FullName, '--verify-tag', '--generate-notes')
+          if ($env:PACKAGE_VERSION.Contains('-')) { $arguments += '--prerelease' }
+          gh @arguments

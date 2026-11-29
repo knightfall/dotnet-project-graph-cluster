@@ -1,0 +1,36 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore
+      - run: dotnet test -c Release --no-restore
+      - run: node --test tests/report/model.test.cjs
+      - run: dotnet pack src/GraphCli/GraphCli.csproj -c Release -o artifacts/nupkg
+      - name: Smoke test the packed tool
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem artifacts/nupkg -Filter '*.nupkg')
+          if ($packages.Count -ne 1) { throw "Expected exactly one package." }
+          $env:GRAPH_TEST_TOOL_PACKAGE = $packages[0].FullName
+          dotnet test -c Release --no-build --no-restore --filter FullyQualifiedName~ToolPackagingTests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: msbuild-graph-nupkg
+          path: artifacts/nupkg/*.nupkg
+          if-no-files-found: error
