@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>MSBuild migration plan</title>
+  <style>@@STYLE@@</style>
+</head>
+<body>
+  <header class="page-header">
+    <div>
+      <h1>MSBuild migration plan</h1>
+      <p id="entry-label" class="muted mono"></p>
+    </div>
+    <button id="theme" type="button" aria-pressed="false">Dark mode</button>
+  </header>
+  <main>
+    <dl id="kpis" class="kpis" aria-label="Plan summary"></dl>
+    <nav class="tabs" aria-label="Report views">
+      <button type="button" data-view="board" aria-controls="board-view" aria-pressed="true">Wave board</button>
+      <button type="button" data-view="dsm" aria-controls="dsm-view" aria-pressed="false">Dependency matrix</button>
+      <button type="button" data-view="editor" aria-controls="editor-view" aria-pressed="false">Plan editor</button>
+    </nav>
+    <p id="global-error" class="notice error" role="status" hidden></p>
+    <div class="workspace">
+      <div class="views">
+        <section id="board-view" aria-label="Wave swimlane board">
+          <div class="toolbar filters">
+            <label>Filter batches <input id="search" type="search" placeholder="Project, batch, or module"></label>
+            <label>Risk <select id="risk"><option value="all">All</option><option value="clean">Clean</option>
+              <option value="risky">Has risks</option><option value="review">Review</option></select></label>
+            <label>Role <select id="role"><option value="all">All</option><option value="boundary">Boundary hubs</option>
+              <option value="multi">Multi-project</option><option value="leaf">Leaves</option></select></label>
+            <label>Edges <select id="edges"><option value="selected">Selected only</option><option value="essential">Essential (TR)</option>
+              <option value="all">All</option></select></label>
+            <label class="check"><input id="critical" type="checkbox"> Critical path only</label>
+          </div>
+          <div class="spotlight">
+            <label for="target">Target spotlight</label><input id="target" type="search" list="project-names" placeholder="Find a project">
+            <datalist id="project-names"></datalist>
+            <button id="find-target" type="button">Spotlight</button>
+            <button id="clear-selection" type="button">Clear selection</button>
+            <output id="spotlight-result" aria-live="polite"></output>
+          </div>
+          <div class="legend" aria-label="Board legend">
+            <span class="key upstream">Build cone</span><span class="key downstream">Blast radius</span>
+            <span class="key waits">Added waits</span>
+          </div>
+          <div id="board-scroll" class="board-scroll" tabindex="0" aria-label="Scrollable build waves">
+            <div id="board-stage" class="board-stage">
+              <svg id="connections" aria-hidden="true"></svg>
+              <div id="waves" class="waves"></div>
+            </div>
+          </div>
+          <p id="no-batches" class="empty" hidden></p>
+          <section id="review-list" class="review-list" aria-label="Review items" hidden></section>
+        </section>
+        <section id="dsm-view" aria-label="Sorted dependency structure matrix" hidden>
+          <div class="toolbar">
+            <label>Zoom <input id="matrix-zoom" type="range" min="1" max="3" value="1" step="0.25"></label>
+            <label class="check"><input id="matrix-essential" type="checkbox" checked> Dim transitive shortcuts</label>
+            <output id="matrix-status" aria-live="polite"></output>
+          </div>
+          <div class="legend" aria-label="Matrix legend">
+            <span class="key upstream">Project reference</span><span class="key solution">Solution dependency</span>
+            <span class="key binary">Current output</span><span class="key waits">Order violation</span>
+          </div>
+          <div id="matrix-scroll" class="matrix-scroll">
+            <canvas id="matrix" tabindex="0" aria-label="Dependency matrix. Use arrow keys to select a cell and Enter for evidence."></canvas>
+          </div>
+          <p id="matrix-label" class="matrix-label mono" aria-live="polite">Select a cell to see its dependency evidence.</p>
+        </section>
+        <section id="editor-view" aria-label="Visual plan editor" hidden>
+          <div id="edit-status" class="notice" aria-live="polite"></div>
+          <ul id="edit-errors" class="error-list" hidden></ul>
+          <div class="editor-grid">
+            <section class="surface edit-batch">
+              <h2>Batch membership</h2>
+              <label>Batch <select id="edit-batch"></select></label>
+              <ol id="edit-members"></ol>
+              <div class="toolbar edit-actions">
+                <label>Destination batch <select id="edit-destination"></select></label>
+                <button type="button" id="move-member">Move selected project</button>
+                <button type="button" id="merge-batch">Merge into destination</button>
+              </div>
+            </section>
+            <section class="surface edit-settings">
+              <h2>Manage batches</h2>
+              <label>Batch ID <input id="batch-name" type="text" autocomplete="off"></label>
+              <div class="toolbar edit-actions">
+                <button type="button" id="rename-batch">Rename</button>
+                <button type="button" id="split-batch">Split into singletons</button>
+                <button type="button" id="delete-batch">Delete empty batch</button>
+              </div>
+              <label>New batch ID <input id="new-batch-name" type="text" autocomplete="off" placeholder="Optional"></label>
+              <button type="button" id="create-batch">Create batch</button>
+            </section>
+          </div>
+          <div class="surface export-panel">
+            <button type="button" id="download-plan" class="primary">Download edited-plan.json</button>
+            <button type="button" id="reset-plan">Reset edits</button>
+            <code>msbuild-graph validate --graph graph.json --plan edited-plan.json --out reviewed-plan</code>
+          </div>
+        </section>
+      </div>
+      <aside id="inspector" class="inspector surface" aria-label="Inspector" hidden>
+        <div class="drawer-heading"><h2 id="inspector-title"></h2><button id="close-inspector" type="button" aria-label="Close inspector">×</button></div>
+        <div id="inspector-content"></div>
+      </aside>
+    </div>
+  </main>
+  <script id="msbuild-graph-data" type="application/json">@@DATA@@</script>
+  <script>@@SCRIPT@@</script>
+</body>
+</html>

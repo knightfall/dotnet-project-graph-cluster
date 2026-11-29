@@ -102,6 +102,7 @@ namespace GraphCli
             Save(folder, "plan.json", plan.ToString() + "\n");
             Save(folder, "report.md", Markdown(filters));
             Save(folder, "batch-graph.dot", Graphviz());
+            Save(folder, "report.html", Html(filters));
             Csv(folder, "projects.csv", new[] { "Project", "Name", "Module", "Disposition", "InScope", "ProjectWave", "Batch", "TestRole", "TestBreadth" },
                 projectRows.OrderBy(x => x.Key, StringComparer.Ordinal).Select(p => Row(p.Key, Field(p.Value,"name"),
                     Field(p.Value,"module"), Field(p.Value,"disposition"), Boolean(graph.Scope.Contains(p.Key)),
