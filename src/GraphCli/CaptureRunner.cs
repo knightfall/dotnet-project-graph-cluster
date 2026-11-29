@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Build.Construction;
+using Microsoft.Build.Exceptions;
 using Newtonsoft.Json.Linq;
 
 namespace GraphCli
@@ -520,6 +521,35 @@ namespace GraphCli
         private static IEnumerable<string> PackageConfigs(IEnumerable<string> projects) => projects
             .Select(p => Path.Combine(Path.GetDirectoryName(p), "packages.config")).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static string NugetSolutionDirectory(string project)
+        {
+            var projectDirectory = Path.GetDirectoryName(project);
+            for (var directory = new DirectoryInfo(projectDirectory); directory != null; directory = directory.Parent)
+            {
+                FileInfo[] candidates;
+                try { candidates = directory.GetFiles("*.sln"); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { break; }
+                foreach (var solution in candidates.Where(file => file.Extension.Equals(".sln", StringComparison.OrdinalIgnoreCase)))
+                {
+                    try
+                    {
+                        if (SolutionFile.Parse(solution.FullName).ProjectsInOrder.Any(entry =>
+                            entry.RelativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+                            StringComparer.OrdinalIgnoreCase.Equals(entry.AbsolutePath, project)))
+                            return directory.FullName;
+                    }
+                    catch (Exception ex) when (ex is InvalidProjectFileException || ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        // An unreadable neighboring solution does not determine the packages directory.
+                    }
+                }
+                var git = Path.Combine(directory.FullName, ".git");
+                if (Directory.Exists(git) || File.Exists(git)) break;
+            }
+            return projectDirectory;
+        }
+
         private void Restore(BuildHost host, BuildHost buildHost, SolutionFile solution, ProjectInSolution[] targeted,
             string[] relevant, Selection selection, SortedDictionary<string, string> properties)
         {
@@ -534,8 +564,12 @@ namespace GraphCli
                 var references = PackageReferenceProjects(relevant).ToArray();
                 if (configs.Length == 0 && references.Length == 0)
                     throw new ArgumentException("No packages.config or PackageReference projects were found to restore.");
-                foreach (var config in configs)
-                    RestoreStep(host, config, new[] { "-NonInteractive", "-SolutionDirectory", Path.GetDirectoryName(entry) });
+                if (configs.Length > 0)
+                {
+                    var solutionDirectory = IsSolution ? Path.GetDirectoryName(entry) : NugetSolutionDirectory(entry);
+                    foreach (var config in configs)
+                        RestoreStep(host, config, new[] { "-NonInteractive", "-SolutionDirectory", solutionDirectory });
+                }
                 foreach (var path in references)
                 {
                     var mapped = solution?.ProjectsInOrder.FirstOrDefault(project => project.RelativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
