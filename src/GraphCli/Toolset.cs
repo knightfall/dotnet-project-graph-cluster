@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -81,7 +82,7 @@ namespace GraphCli
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static string FindTarget(string solution, string root, string target)
+        public static string[] FindTargets(string solution, string root, IEnumerable<string> targets)
         {
             var projects = SolutionFile.Parse(solution).ProjectsInOrder
                 .Where(p => p.RelativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
@@ -90,15 +91,19 @@ namespace GraphCli
             if (collision != null)
                 throw new InvalidDataException($"Multiple solution entries have project ID '{collision.Key}': "
                     + string.Join(", ", collision.Select(p => p.AbsolutePath)));
-            var id = ProjectPaths.Id(root, target);
-            var match = projects.FirstOrDefault(p => p.Id == id);
-            if (match != null) return match.Id;
-            var matches = projects.Where(p => StringComparer.OrdinalIgnoreCase.Equals(target, p.ProjectName)
-                || StringComparer.OrdinalIgnoreCase.Equals(target, Path.GetFileNameWithoutExtension(p.Id)))
-                .Select(p => p.Id).OrderBy(p => p, StringComparer.Ordinal).ToList();
-            if (matches.Count == 1) return matches[0];
-            throw new InvalidDataException(matches.Count == 0 ? $"Unknown solution target '{target}'. Supply its repository-relative path."
-                : $"Ambiguous target '{target}'. Use one of: {string.Join(", ", matches)}");
+            string Resolve(string target)
+            {
+                var id = ProjectPaths.Id(root, target);
+                var match = projects.FirstOrDefault(p => p.Id == id);
+                if (match != null) return match.Id;
+                var matches = projects.Where(p => StringComparer.OrdinalIgnoreCase.Equals(target, p.ProjectName)
+                    || StringComparer.OrdinalIgnoreCase.Equals(target, Path.GetFileNameWithoutExtension(p.Id)))
+                    .Select(p => p.Id).OrderBy(p => p, StringComparer.Ordinal).ToList();
+                if (matches.Count == 1) return matches[0];
+                throw new InvalidDataException(matches.Count == 0 ? $"Unknown solution target '{target}'. Supply its repository-relative path."
+                    : $"Ambiguous target '{target}'. Use one of: {string.Join(", ", matches)}");
+            }
+            return targets.Select(Resolve).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
         }
     }
 }

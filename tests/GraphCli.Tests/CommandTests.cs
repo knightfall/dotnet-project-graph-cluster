@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Newtonsoft.Json.Linq;
 
 namespace GraphCli.Tests
 {
@@ -54,10 +56,125 @@ namespace GraphCli.Tests
         [DataRow("runtime", "0", "positive integer")]
         [DataRow("other", "4", "--phase runtime or format")]
         [DataRow("format", "4 --target Common", "Ambiguous target")]
+        [DataRow("format", "4 --target Sdk --target Common", "Ambiguous target 'Common'")]
+        [DataRow("format", "4 --target Sdk --target Missing", "Unknown solution target 'Missing'")]
+        [DataRow("format", "4 --target Sdk --target", "Supply a value for --target")]
         public void PlanRejectsInvalidArguments(string phase, string capAndTarget, string diagnostic)
         {
             var output = Run(2, $"plan tests/host/Host.sln --manifest examples/v1/manifest.json --max-batch-size {capAndTarget} --phase {phase} --out out");
             StringAssert.Contains(output, diagnostic);
+        }
+
+        [TestMethod]
+        public void TargetFlagsRequireSolutionInput()
+        {
+            var output = Run(2, "graph tests/host/Sdk/Common.csproj --manifest examples/v1/manifest.json " +
+                "--phase runtime --max-batch-size 4 --target Sdk --target Common");
+            StringAssert.Contains(output, "--target requires a solution input.");
+        }
+
+        [TestMethod]
+        public void TargetedSolutionBuildUnifiesPrerequisitesAndKeepsUnbuiltConsumersVisible()
+        {
+            var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "graph-targets-" + Guid.NewGuid())).FullName;
+            try
+            {
+                WriteTargetedSolution(root);
+                RunProgram("dotnet", 0, "restore Targets.sln -p:NuGetAudit=false /m:1 /nr:false", root);
+                const string build = "msbuild Targets.sln /p:Configuration=Release \"/p:Platform=Any CPU\" /p:UseSharedCompilation=false /m:1 /nr:false";
+                RunProgram("dotnet", 0, build + @" ""/t:Grouping\App_A:Rebuild;AppB:Rebuild"" /bl:targeted.binlog", root);
+                WriteTargetManifest(root, "targeted", " AppB:Rebuild ; App.A:Rebuild ");
+                const string args = "Targets.sln --manifest targeted.json --phase runtime --max-batch-size 4";
+                const string first = " --target AppB --target App.A";
+                const string second = " --target AppA/AppA.csproj --target AppB --target app.a";
+                var json = Run(0, "graph " + args + first, root, true);
+                Assert.AreEqual(json, Run(0, "graph " + args + second, root, true));
+                var graph = JObject.Parse(json);
+                CollectionAssert.AreEqual(new[] { "appa/appa.csproj", "appb/appb.csproj" },
+                    graph["scope"]["targets"].Values<string>().ToArray());
+                CollectionAssert.AreEqual(new[] { "appa/appa.csproj", "appb/appb.csproj", "shared/shared.csproj" },
+                    graph["scope"]["projects"].Values<string>().ToArray());
+                var scoped = PlanGraph.Read(graph);
+                foreach (var id in scoped.Scope)
+                    Assert.AreEqual("observed", (string)graph["coverage"].Single(c => (string)c["project"] == id)["status"]);
+                Assert.AreEqual("outsideScope", (string)graph["projects"].Single(p => (string)p["id"] == "broken/broken.vbproj")["disposition"]);
+                Assert.IsTrue(graph["edges"].Any(e => (string)e["prerequisite"] == "shared/shared.csproj" &&
+                    (string)e["consumer"] == "appa/appa.csproj" && (string)e["kind"] == "solutionDeclaration" && (bool)e["hard"]));
+
+                Run(0, "plan " + args + first + " --out first", root);
+                Run(0, "plan " + args + second + " --out second", root);
+                foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "first")).Where(f => Path.GetFileName(f) != "run-metadata.json"))
+                    CollectionAssert.AreEqual(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(root, "second", Path.GetFileName(file))));
+                var plan = JObject.Parse(File.ReadAllText(Path.Combine(root, "first", "plan.json")));
+                CollectionAssert.AreEquivalent(scoped.Scope.ToArray(), plan["batches"].SelectMany(b => b["members"]).Values<string>().ToArray());
+                StringAssert.Contains(File.ReadAllText(Path.Combine(root, "first", "report.md")), "Outside (outside/outside.csproj) (outside this scope)");
+                Run(0, "validate --graph first/graph.json --plan first/plan.json", root);
+
+                RunProgram("dotnet", 1, build + " /t:Rebuild /bl:failed.binlog", root);
+                WriteTargetManifest(root, "failed", "Rebuild");
+                Run(0, "plan Targets.sln --manifest failed.json --phase runtime --max-batch-size 4" + first + " --out recovered", root);
+                Run(0, "validate --graph recovered/graph.json --plan recovered/plan.json", root);
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        private static void WriteTargetManifest(string root, string name, string targets)
+        {
+            File.WriteAllText(Path.Combine(root, name + ".json"), new JObject
+            {
+                ["kind"] = "capture", ["schemaVersion"] = 1, ["repositoryRoot"] = ".", ["entryPoint"] = "Targets.sln",
+                ["captures"] = new JArray(new JObject
+                {
+                    ["id"] = "release", ["entryPoint"] = "Targets.sln", ["configuration"] = "Release", ["platform"] = "Any CPU",
+                    ["targets"] = new JArray(targets), ["logPath"] = name + ".binlog"
+                })
+            }.ToString());
+        }
+
+        private static void WriteTargetedSolution(string root)
+        {
+            string GuidFor(int project) => $"{{21A457AB-2ACC-4426-8401-000000000{project:000}}}";
+            var projects = new[] { "Shared", "AppA", "AppB", "Outside", "Broken" };
+            var solution = new StringBuilder("Microsoft Visual Studio Solution File, Format Version 12.00\r\n");
+            for (var i = 0; i < projects.Length; i++)
+            {
+                var name = projects[i];
+                var extension = name == "Broken" ? "vbproj" : "csproj";
+                var type = name == "Broken" ? "{F184B08F-C81C-45F6-A57F-5ABD9991F28F}" : "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}";
+                var display = name == "AppA" ? "App.A" : name;
+                solution.AppendLine($@"Project(""{type}"") = ""{display}"", ""{name}\{name}.{extension}"", ""{GuidFor(i)}""");
+                if (name == "AppA")
+                    solution.AppendLine($"  ProjectSection(ProjectDependencies) = postProject\r\n    {GuidFor(0)} = {GuidFor(0)}\r\n  EndProjectSection");
+                solution.AppendLine("EndProject");
+                var directory = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+                var reference = name == "AppB" ? "Shared" : name == "Outside" ? "AppA" : null;
+                var items = reference == null ? "" : $@"<ItemGroup><ProjectReference Include=""..\{reference}\{reference}.csproj"" /></ItemGroup>";
+                var fail = name == "Broken" ? @"<Target Name=""ExpectedFailure"" BeforeTargets=""CoreCompile""><Error Text=""Unrelated fixture failure"" /></Target>" : "";
+                File.WriteAllText(Path.Combine(directory, $"{name}.{extension}"), $@"<Project Sdk=""Microsoft.NET.Sdk"">
+  <PropertyGroup><TargetFramework>net48</TargetFramework></PropertyGroup>
+  {items}{fail}
+</Project>");
+                if (extension == "csproj") File.WriteAllText(Path.Combine(directory, "Marker.cs"), $"public class {name}Marker {{ }}");
+            }
+            solution.AppendLine($@"Project(""{{2150E333-8FDC-42A3-9474-1A3956D46DE8}}"") = ""Grouping"", ""Grouping"", ""{GuidFor(5)}""
+EndProject
+Global
+  GlobalSection(SolutionConfigurationPlatforms) = preSolution
+    Release|Any CPU = Release|Any CPU
+  EndGlobalSection
+  GlobalSection(ProjectConfigurationPlatforms) = postSolution");
+            for (var i = 0; i < projects.Length; i++)
+            {
+                var configuration = i == 0 ? "Debug" : "Release";
+                solution.AppendLine($"    {GuidFor(i)}.Release|Any CPU.ActiveCfg = {configuration}|Any CPU");
+                solution.AppendLine($"    {GuidFor(i)}.Release|Any CPU.Build.0 = {configuration}|Any CPU");
+            }
+            solution.AppendLine($@"  EndGlobalSection
+  GlobalSection(NestedProjects) = preSolution
+    {GuidFor(1)} = {GuidFor(5)}
+  EndGlobalSection
+EndGlobal");
+            File.WriteAllText(Path.Combine(root, "Targets.sln"), solution.ToString());
         }
 
         [TestMethod]

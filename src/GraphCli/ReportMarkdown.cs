@@ -14,8 +14,8 @@ namespace GraphCli
             Line();
             Line($"Phase **{graph.Phase}**, cap **{graph.Cap}**, scope **{Md(Field(snapshot["scope"],"mode"))}**.");
             Line($"Input **{Md(Field(snapshot["scope"],"entryPoint"))}**. {Md(Field(snapshot["scope"],"consumerVisibility"))}");
-            var target = Field(snapshot["scope"],"target");
-            if (target.Length > 0) Line($"Target **{Md(target)}**.");
+            if (graph.Targets.Length == 1) Line($"Target **{Md(graph.Targets[0])}**.");
+            if (graph.Targets.Length > 1) Line($"Targets {string.Join(", ", graph.Targets.Select(target => $"**{Md(target)}**"))}.");
             var selections = Entries(snapshot,"coverage").Select(c => Field(c,"selection"))
                 .Concat(contexts.Values.Select(c => Field(c,"selection"))).Where(s => s.Length > 0)
                 .Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal);

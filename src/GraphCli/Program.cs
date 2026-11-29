@@ -11,12 +11,12 @@ namespace GraphCli
 {
     internal static class Program
     {
-        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project>]
+        private const string Usage = @"msbuild-graph plan <input.sln|input.csproj> --manifest <file> --max-batch-size <n> --phase <runtime|format> --out <dir> [--target <project> ...]
 msbuild-graph validate --graph <file> --plan <file> [--out <dir>]
 msbuild-graph check-agreed --baseline-graph <file> --baseline-plan <file> --candidate-graph <file>
 msbuild-graph inventory <input.sln|input.csproj> --manifest <file>
 msbuild-graph evidence <input.sln|input.csproj> --manifest <file>
-msbuild-graph graph <input.sln|input.csproj> --manifest <file> --phase <runtime|format> --max-batch-size <n> [--target <project>]
+msbuild-graph graph <input.sln|input.csproj> --manifest <file> --phase <runtime|format> --max-batch-size <n> [--target <project> ...]
 msbuild-graph probe <project.csproj> [project.csproj ...]
 Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan with review items.";
 
@@ -64,15 +64,14 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         string destination = args[0] == "plan" ? ReportExport.NewDestination(Required(options,"--out")) : null;
                         if (args[0] == "graph" && options.ContainsKey("--out"))
                             throw new ArgumentException("The graph command writes JSON to stdout.");
+                        if (options.ContainsKey("--target") && !input.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
+                            throw new ArgumentException("--target requires a solution input.");
                         var manifestPath = Path.GetFullPath(Required(options, "--manifest"));
                         var graphInput = CaptureInput.Open(input, manifestPath);
                         toolset = Toolset.Register();
-                        string targetId = null;
-                        if (options.TryGetValue("--target", out var target))
-                        {
-                            if (!input.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("--target requires a solution input.");
-                            targetId = Toolset.FindTarget(input, graphInput.Root, target);
-                        }
+                        var targetIds = Array.Empty<string>();
+                        if (options.TryGetValue("--target", out var targets))
+                            targetIds = Toolset.FindTargets(input, graphInput.Root, targets);
                         Console.Error.WriteLine(toolset);
                         var timer = Stopwatch.StartNew();
                         var graphInventory = InventoryReader.Read(graphInput);
@@ -81,7 +80,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                         var graphEvidence = BuildEvidence.Read(graphInput, graphInventory);
                         var evidenceSeconds = timer.Elapsed.TotalSeconds;
                         timer.Restart();
-                        var snapshot = SchedulingGraph.Create(graphInventory, graphEvidence, targetId, phase, cap);
+                        var snapshot = SchedulingGraph.Create(graphInventory, graphEvidence, targetIds, phase, cap);
                         var graphSeconds = timer.Elapsed.TotalSeconds;
                         if (args[0] == "graph")
                         {
@@ -115,7 +114,7 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
                             string reportPath = null;
                             if (files.TryGetValue("--out", out var output))
                             {
-                                reportPath = ReportExport.NewDestination(output);
+                                reportPath = ReportExport.NewDestination(output.Single());
                                 ReportExport.Write(reportPath, validatedSnapshot, plan, graph, validation, null, null);
                             }
                             PrintSummary(graph, validation, validatedSnapshot, reportPath);
@@ -172,24 +171,27 @@ Exit codes: 0 success, 2 invocation/input failure, 3 invalid plan, 4 valid plan 
             return Path.GetFullPath(value);
         }
 
-        private static Dictionary<string, string> Options(string[] args, int start, params string[] names)
+        private static Dictionary<string, List<string>> Options(string[] args, int start, params string[] names)
         {
-            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            var values = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             for (int i = start; i < args.Length; i += 2)
             {
                 var key = args[i];
-                if (!names.Contains(key) || values.ContainsKey(key)) throw new ArgumentException($"Unknown or repeated option '{key}'.");
+                if (!names.Contains(key) || key != "--target" && values.ContainsKey(key))
+                    throw new ArgumentException($"Unknown or repeated option '{key}'.");
                 if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--"))
                     throw new ArgumentException($"Supply a value for {key}.");
-                values.Add(key, args[i + 1]);
+                if (!values.TryGetValue(key, out var entries))
+                    values.Add(key, entries = new List<string>());
+                entries.Add(args[i + 1]);
             }
             return values;
         }
 
-        private static string Required(Dictionary<string, string> options, string key)
+        private static string Required(Dictionary<string, List<string>> options, string key)
         {
             if (!options.TryGetValue(key, out var value)) throw new ArgumentException($"Missing required option {key}.");
-            return value;
+            return value.Single();
         }
     }
 }

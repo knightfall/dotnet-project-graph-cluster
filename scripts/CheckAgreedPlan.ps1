@@ -24,7 +24,10 @@ if (Test-Path -LiteralPath $destination) { throw "Use a new candidate output dir
 [void](New-Item -ItemType Directory -Path $destination)
 $candidate = Join-Path $destination 'candidate-graph.json'
 $extra = @()
-if ($accepted.scope.mode -eq 'solutionTarget') { $extra = @('--target', [string]$accepted.scope.target) }
+if ($accepted.scope.mode -eq 'solutionTarget') {
+    $targets = if ($null -ne $accepted.scope.targets) { $accepted.scope.targets } else { $accepted.scope.target }
+    foreach ($target in $targets) { $extra += @('--target', [string]$target) }
+}
 
 & $Cli graph $CandidateEntry --manifest $CandidateManifest --phase $accepted.policy.phase --max-batch-size $accepted.policy.maxBatchSize @extra > $candidate
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

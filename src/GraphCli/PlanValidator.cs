@@ -32,6 +32,7 @@ namespace GraphCli
         public string Fingerprint, Phase;
         public int Cap;
         public HashSet<string> Scope;
+        public string[] Targets;
         public Dictionary<string, string[]> Reviews;
         public List<(string From, string To)> Constraints;
         public DirectedGraph Graph;
@@ -55,6 +56,9 @@ namespace GraphCli
             var selected = Set(Items(scope, "projects").Select(Value), "scope project");
             foreach (var id in selected)
                 if (!allIds.Contains(id)) throw new InvalidDataException($"Scoped project '{id}' is absent from the graph.");
+            var targets = ScopeTargets(scope);
+            if (targets.Any(id => !selected.Contains(id)))
+                throw new InvalidDataException("Each solution target must be in the graph scope.");
 
             var reviews = new Dictionary<string, string[]>(StringComparer.Ordinal);
             var records = new HashSet<string>(StringComparer.Ordinal);
@@ -87,8 +91,25 @@ namespace GraphCli
                 edges.Add((from,to));
             }
             var ordered = edges.OrderBy(e => e.From, StringComparer.Ordinal).ThenBy(e => e.To, StringComparer.Ordinal).ToList();
-            return new PlanGraph { Fingerprint = fingerprint, Phase = phase, Cap = limit, Scope = selected,
+            return new PlanGraph { Fingerprint = fingerprint, Phase = phase, Cap = limit, Scope = selected, Targets = targets,
                 Reviews = reviews, Constraints = ordered, Graph = new DirectedGraph(allIds, ordered) };
+        }
+
+        private static string[] ScopeTargets(JObject scope)
+        {
+            var legacy = scope["target"];
+            var target = Value(legacy);
+            if (legacy != null && legacy.Type != JTokenType.Null && target == null)
+                throw new InvalidDataException("Graph scope target must be a nonblank project ID.");
+            var list = scope["targets"];
+            var targets = list == null
+                ? target == null ? Array.Empty<string>() : new[] { target }
+                : Set(Items(scope, "targets").Select(Value), "solution target").OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            if (list != null && (targets.Length == 0 || target != null && (targets.Length != 1 || targets[0] != target)))
+                throw new InvalidDataException("Graph scope targets must be nonempty and agree with any scalar target.");
+            if ((Value(scope["mode"]) == "solutionTarget") != (targets.Length > 0))
+                throw new InvalidDataException("Graph scope must specify targets exactly when its mode is solutionTarget.");
+            return targets;
         }
 
         private static JArray Items(JObject doc, string key) =>
