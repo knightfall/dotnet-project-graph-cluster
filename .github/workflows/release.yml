@@ -1,11 +1,6 @@
 name: Package release
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/release.yml'
-      - '.github/release/**'
-      - '**/packages.lock.json'
   workflow_dispatch:
     inputs:
       tag:
@@ -29,19 +24,18 @@ on:
 permissions: {}
 
 concurrency:
-  group: package-release-${{ github.event.pull_request.number || 'production' }}
+  group: package-release-production
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ inputs.tag || format('v0.0.0-ci.{0}', github.run_number) }}
+  RELEASE_TAG: ${{ inputs.tag }}
 
 jobs:
   build:
     name: Build and verify candidate
     if: >-
-      github.event_name == 'pull_request' ||
-      (github.repository == 'knightfall/dotnet-project-graph-cluster' &&
-       github.ref == 'refs/heads/main' && inputs.candidate_run_id == '')
+      github.repository == 'knightfall/dotnet-project-graph-cluster' &&
+      github.ref == 'refs/heads/main' && inputs.candidate_run_id == ''
     runs-on: windows-latest
     timeout-minutes: 25
     permissions:
@@ -65,7 +59,7 @@ jobs:
           . ./.github/release/Preflight.ps1
           if ($env:MANIFEST_SHA -or $env:CANDIDATE_ATTEMPT) { throw 'Supply all three candidate reuse inputs together.' }
           $version = Get-ReleaseVersion $env:RELEASE_TAG
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { Assert-ReleaseTag $env:RELEASE_TAG $env:GITHUB_SHA }
+          Assert-ReleaseTag $env:RELEASE_TAG $env:GITHUB_SHA
           "PACKAGE_VERSION=$version" >> $env:GITHUB_ENV
       - run: dotnet restore --locked-mode -p:NuGetAuditMode=all '-warnaserror:NU1900;NU1902;NU1903;NU1904;NU1905'
       - run: dotnet test -c Release --no-restore --disable-build-servers --logger 'console;verbosity=normal' --blame-hang-timeout 3m --blame-hang-dump-type none
