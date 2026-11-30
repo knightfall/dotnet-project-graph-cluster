@@ -144,7 +144,7 @@ gh attestation verify <package.nupkg> `
 
 gh attestation verify <package.nupkg> `
   --bundle sbom.sigstore.json `
-  --predicate-type https://spdx.dev/Document `
+  --predicate-type https://spdx.dev/Document/v2.2 `
   --repo knightfall/dotnet-project-graph-cluster `
   --signer-workflow knightfall/dotnet-project-graph-cluster/.github/workflows/release.yml `
   --source-ref refs/heads/main `
